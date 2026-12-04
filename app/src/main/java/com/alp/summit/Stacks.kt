@@ -68,7 +68,8 @@ object Stacks {
     }
 
     /** The stacks that make their tasks by themselves on day `d`. */
-    fun wanted(d: LocalDate): List<Routine> = Store.routines.items.filter { it.runsOn(d) }
+    fun wanted(d: LocalDate): List<Routine> =
+        (Store.routines.items.filter { it.runsOn(d) } + listOfNotNull(Days.template(d))).distinct()
 
     // ---------- Questions about stacks and steps ----------
 

@@ -159,6 +159,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ThemesActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
+
+        <activity
             android:name=".WhatsNewActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false" />

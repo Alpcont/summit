@@ -1,0 +1,263 @@
+package com.alp.summit
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+import java.time.LocalDate
+
+// ---------- Weekly themes (6.0) ----------
+
+/** A weekday's theme, e.g. Saturday "📚 Library day", with an optional routine/stack as its template. Id "wd1" (Monday) … "wd7". */
+class WeekTheme(id: String) : Synced(id) {
+    var name = ""
+    var emoji = ""
+    var color = 0xFF5B9DFF.toInt()
+    var template = ""                    // a Routine id applied once on each date with this theme ("" = none)
+
+    val weekday: Int get() = id.removePrefix("wd").toIntOrNull() ?: 1
+    val isSet: Boolean get() = name.isNotBlank() || emoji.isNotBlank()
+
+    /** "📚 Library day". */
+    fun label(): String = (emoji.trim() + " " + name.trim()).trim()
+
+    override fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("emoji", emoji)
+        .put("color", color).put("template", template).put("updated", updated)
+
+    companion object {
+        fun from(j: JSONObject): WeekTheme {
+            val t = WeekTheme(j.getString("id"))
+            t.name = j.optString("name")
+            t.emoji = j.optString("emoji")
+            t.color = j.optInt("color", t.color)
+            t.template = j.optString("template")
+            return t
+        }
+    }
+}
+
+/** What belongs to one date: a theme chosen for that date only, and the day's Peak. Id = the date. */
+class DayInfo(id: String) : Synced(id) {
+    var theme = ""                       // "" = the weekday's theme, "none" = no theme, "wd3" = that weekday's theme
+    var peak = ""                        // the task that is this day's Peak ("" = none)
+
+    override fun json(): JSONObject {
+        val o = JSONObject().put("id", id).put("updated", updated)
+        if (theme.isNotEmpty()) o.put("theme", theme)
+        if (peak.isNotEmpty()) o.put("peak", peak)
+        return o
+    }
+
+    companion object {
+        fun from(j: JSONObject): DayInfo {
+            val d = DayInfo(j.getString("id"))
+            d.theme = j.optString("theme")
+            d.peak = j.optString("peak")
+            return d
+        }
+    }
+}
+
+object Days {
+    fun info(d: LocalDate): DayInfo? = Store.days.get(d.toString())
+
+    /** The day's own record, made when needed. */
+    fun edit(d: LocalDate): DayInfo = info(d) ?: DayInfo(d.toString()).also { Store.days.add(it) }
+
+    fun weekTheme(weekday: Int): WeekTheme? = Store.themes.get("wd$weekday")
+
+    /** The theme of a date: the one chosen for it, else its weekday's. Null = none. */
+    fun theme(d: LocalDate): WeekTheme? {
+        val chosen = info(d)?.theme ?: ""
+        val t = when {
+            chosen == "none" -> null
+            chosen.isNotEmpty() -> Store.themes.get(chosen)
+            else -> weekTheme(d.dayOfWeek.value)
+        }
+        return t?.takeIf { it.isSet }
+    }
+
+    /** The routine/stack applied by itself on date `d` because of its theme. */
+    fun template(d: LocalDate): Routine? = theme(d)?.template?.takeIf { it.isNotEmpty() }?.let { Store.routines.get(it) }
+
+    // ----- Peak -----
+
+    fun peak(d: LocalDate): Task? = info(d)?.peak?.takeIf { it.isNotEmpty() }?.let { Store.task(it) }?.takeIf { it.occursOn(d) }
+
+    fun isPeak(t: Task, d: LocalDate?): Boolean = d != null && info(d)?.peak == t.id && t.occursOn(d)
+
+    /** Makes `t` the Peak of `d` (replacing another one), or no Peak with null. */
+    fun setPeak(d: LocalDate, t: Task?) {
+        val i = edit(d)
+        i.peak = t?.id ?: ""
+        i.touch()
+    }
+
+    /** The day's tasks with its Peak moved to the very top. */
+    fun peakFirst(d: LocalDate, list: List<Task>): List<Task> {
+        val p = peak(d) ?: return list
+        if (p !in list) return list
+        return listOf(p) + list.filter { it !== p }
+    }
+}
+
+/** The theme of `d` as a chip ("📚 Library day"); tap it to choose another theme for that date only. */
+fun Activity.themeChip(d: LocalDate, changed: (removed: List<Task>) -> Unit): TextView? {
+    val t = Days.theme(d)
+    val c = chip(t?.label() ?: "+ Theme", t != null, if (t != null) Look.tone(t.color) else getColor(R.color.accent))
+    if (t == null && Store.themes.items.none { it.isSet }) return null
+    c.setOnClickListener { pickDayTheme(d, changed) }
+    return c
+}
+
+/** Another theme (or none) for one date; offers to remove the tasks the old theme's template made that day. */
+fun Activity.pickDayTheme(d: LocalDate, changed: (removed: List<Task>) -> Unit) {
+    val themes = Store.themes.items.filter { it.isSet }.sortedBy { it.weekday }
+    val names = listOf("Weekday's own (" + (Days.weekTheme(d.dayOfWeek.value)?.takeIf { it.isSet }?.label() ?: "none") + ")", "No theme") +
+        themes.map { it.label() }
+    AlertDialog.Builder(this).setTitle("Theme for " + relDayInline(d, LocalDate.now()))
+        .setItems(names.toTypedArray()) { _, i ->
+            val before = Days.template(d)
+            val info = Days.edit(d)
+            info.theme = when (i) {
+                0 -> ""
+                1 -> "none"
+                else -> themes[i - 2].id
+            }
+            info.touch()
+            Store.save()
+            val made = if (before != null && before !== Days.template(d))
+                Store.tasks.filter { it.stackId == before.id && it.stackDate == d.toString() } else emptyList()
+            if (made.isEmpty()) {
+                changed(emptyList())
+                return@setItems
+            }
+            AlertDialog.Builder(this)
+                .setMessage("Remove the " + plural(made.size, "task") + " \"" + before?.name + "\" made for this day?")
+                .setPositiveButton("Remove") { _, _ ->
+                    Store.tasks.removeAll(made.toSet())
+                    Store.save()
+                    Reminders.schedule(this)
+                    changed(made)
+                }
+                .setNegativeButton("Keep them") { _, _ -> changed(emptyList()) }
+                .show()
+        }.show()
+}
+
+/** Settings → Weekly themes: a name, emoji and colour per weekday, and optionally a routine/stack as its template. */
+class ThemesActivity : SheetActivity() {
+    private val names = arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setup("Weekly themes")
+        render()
+    }
+
+    private fun render() {
+        body.removeAllViews()
+        text(body, "Give a weekday a theme, e.g. Saturday \"📚 Library day\". It shows on Today, in the Calendar and in the " +
+            "evening planning. A template routine or stack is added by itself on that weekday (once per date).", 13f, R.color.text_dim, 4)
+            .setLineSpacing(dp(2).toFloat(), 1f)
+        for (wd in 1..7) {
+            val t = Days.weekTheme(wd)
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.VERTICAL
+            row.background = rippled(rounded(getColor(R.color.surface), dp(14)), getColor(R.color.text_primary))
+            row.setPadding(dp(16), dp(12), dp(16), dp(12))
+            val top = mtext(names[wd - 1], 13f, 700, getColor(R.color.text_secondary))
+            row.addView(top)
+            val main = mtext(t?.takeIf { it.isSet }?.label() ?: "No theme", 17f, 700,
+                if (t != null && t.isSet) Look.tone(t.color) else getColor(R.color.text_dim))
+            row.addView(main)
+            Store.routines.get(t?.template)?.let { r ->
+                row.addView(mtext("Template: " + r.name, 13f, 500, getColor(R.color.text_secondary)))
+            }
+            row.setOnClickListener { edit(wd) }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(8)
+            body.addView(row, lp)
+        }
+    }
+
+    private fun edit(wd: Int) {
+        val old = Days.weekTheme(wd)
+        var color = old?.color ?: HABIT_COLORS[(wd - 1) % HABIT_COLORS.size].second
+        var template = old?.template ?: ""
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(22), dp(8), dp(22), 0)
+        val emoji = EditText(this)
+        emoji.hint = "Emoji, e.g. 📚"
+        emoji.setText(old?.emoji ?: "")
+        box.addView(emoji)
+        val name = EditText(this)
+        name.hint = "Theme, e.g. Library day"
+        name.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        name.setText(old?.name ?: "")
+        box.addView(name)
+        val chips = FlowLayout(this)
+        chips.setPadding(0, dp(12), 0, 0)
+        box.addView(chips)
+        fun paint() {
+            chips.removeAllViews()
+            for ((label, col) in HABIT_COLORS) {
+                val c = chip(label, color == col, Look.tone(col))
+                c.setOnClickListener {
+                    color = col
+                    paint()
+                }
+                chips.addView(c)
+            }
+            chips.addView(View(this), ViewGroup.LayoutParams(dp(2000), dp(1)))
+            val t = mtext("Template", 12f, 700, getColor(R.color.text_dim))
+            t.setPadding(0, dp(8), dp(8), dp(4))
+            chips.addView(t)
+            val none = chip("None", template.isEmpty())
+            none.setOnClickListener {
+                template = ""
+                paint()
+            }
+            chips.addView(none)
+            for (r in Store.routines.items.sortedBy { it.name.lowercase() }) {
+                val c = chip(r.name, template == r.id)
+                c.setOnClickListener {
+                    template = if (template == r.id) "" else r.id
+                    paint()
+                }
+                chips.addView(c)
+            }
+        }
+        paint()
+        AlertDialog.Builder(this).setTitle(names[wd - 1])
+            .setView(android.widget.ScrollView(this).also { it.addView(box) })
+            .setPositiveButton("Save") { _, _ ->
+                val t = old ?: WeekTheme("wd$wd").also { Store.themes.add(it) }
+                t.emoji = emoji.text.toString().trim()
+                t.name = name.text.toString().trim()
+                t.color = color
+                t.template = template
+                t.touch()
+                Store.save()
+                if (Stacks.ensure(this)) Reminders.schedule(this)
+                render()
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                old?.let { Store.themes.remove(it) }
+                Store.save()
+                render()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+}
+
+/** Opens Settings → Weekly themes. */
+fun Activity.openThemes() = startActivity(Intent(this, ThemesActivity::class.java))

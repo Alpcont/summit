@@ -479,6 +479,14 @@ class MainActivity : Activity() {
             chipRow.addView(c)
             (c.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
         }
+        // The day's theme ("📚 Library day"); tap to change it for this date only.
+        themeChip(day) { removed ->
+            render()
+            if (removed.isNotEmpty()) offerUndo("Removed " + plural(removed.size, "task")) { Store.tasks.addAll(removed) }
+        }?.let { c ->
+            chipRow.addView(c)
+            (c.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+        }
         if (!isToday) topChip(chip("Back to today", true)) { goTo(today) }
         if (!day.isBefore(today) && Store.on(day).any { !it.isDone(day) && it.time < 0 && !it.repeating }) {
             topChip(chip("Auto-fill my day", false)) { autoFill(day) }
@@ -770,6 +778,13 @@ class MainActivity : Activity() {
         hint.setTextColor(getColor(R.color.danger))
         hint.setPadding(0, dp(10), 0, 0)
         card.addView(hint)
+
+        // The day's theme, tap to change it for this date.
+        themeChip(d) { render() }?.let { c ->
+            val tl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            tl.topMargin = dp(10)
+            list.addView(c, list.indexOfChild(card), tl)
+        }
 
         // Events that last all day stay as lines; timed ones go into the timeline.
         val events = PhoneCalendar.on(this, d) + Courses.examEvents(d).filter { !it.allDay }
@@ -1139,7 +1154,8 @@ class MainActivity : Activity() {
         row.orientation = LinearLayout.HORIZONTAL
         row.setPadding(0, dp(18), 0, dp(6))
         val name = TextView(this)
-        name.text = if (d == today) "Today · " + dayMonth(d) else weekdayName(d) + " " + dayMonth(d)
+        name.text = (if (d == today) "Today · " + dayMonth(d) else weekdayName(d) + " " + dayMonth(d)) +
+            (Days.theme(d)?.let { if (calMode == WEEK) "  " + it.emoji.ifBlank { "•" } else "  ·  " + it.label() } ?: "")
         name.textSize = 15f
         name.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         name.setTextColor(getColor(if (highlight) R.color.accent else R.color.text_secondary))

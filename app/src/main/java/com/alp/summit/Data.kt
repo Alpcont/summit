@@ -148,8 +148,10 @@ object Store {
     val sessions = Shelf("sessions") { FocusSession.from(it) }
     val routines = Shelf("routines") { Routine.from(it) }
     val folders = Shelf("folders") { Folder.from(it) }
+    val themes = Shelf("themes") { WeekTheme.from(it) }   // weekly themes (Day.kt)
+    val days = Shelf("days") { DayInfo.from(it) }         // per date: a theme chosen for it, the Peak
     /** Everything besides tasks that is kept on the device and synced the same way. */
-    val shelves: List<Shelf<*>> = listOf(habits, notes, courses, assignments, sessions, routines, folders)
+    val shelves: List<Shelf<*>> = listOf(habits, notes, courses, assignments, sessions, routines, folders, themes, days)
 
     // Bookkeeping for sync between devices (see Sync.kt).
     val syncedIds = HashSet<String>()       // tasks the cloud knows about; one missing here was deleted

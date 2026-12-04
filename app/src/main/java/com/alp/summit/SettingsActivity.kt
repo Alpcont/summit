@@ -183,6 +183,12 @@ class SettingsActivity : Activity() {
         note(if (blocking) "During focus every other app shows Summit's block screen until the timer ends or you stop the session."
             else "Off: apps are not blocked. Tap App blocking for the steps to switch on Summit in Accessibility settings.")
 
+        label("Weekly themes")
+        val themed = Store.themes.items.filter { it.isSet }.sortedBy { it.weekday }
+        row("Weekly themes", if (themed.isEmpty()) "None  ›" else themed.joinToString(" ") { it.emoji.ifBlank { "•" } } + "  ›",
+            getColor(R.color.accent)) { openThemes() }
+        note("A theme per weekday (e.g. Saturday \"📚 Library day\"), optionally with a routine or stack as its template. Synced.")
+
         label("Routines & stacks")
         for (r in Store.routines.items.sortedBy { it.name.lowercase() }) {
             row(r.name, plural(r.items.size, if (r.days != 0 || r.anchor.isNotEmpty()) "step" else "task") + "  ›", 0) {

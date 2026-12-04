@@ -214,6 +214,9 @@ class PlanActivity : SheetActivity() {
             body, if (total == 0) "Nothing was planned for today." else "Today: $done of $total done.",
             15f, R.color.text_secondary, 2
         )
+        Days.theme(tomorrow)?.let { th ->
+            text(body, "Tomorrow: " + th.label(), 15f, R.color.text_primary, 4).setTextColor(Look.tone(th.color))
+        }
 
         // Add tasks for tomorrow; the same shortcuts as on the main page work here ("18:00", "45m", "#gym").
         val bar = LinearLayout(this)
