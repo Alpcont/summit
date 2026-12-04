@@ -45,7 +45,8 @@ object Planner {
             val c = Store.courseOf(t) ?: return false
             return c.exams.any { !it.date.isBefore(d) && ChronoUnit.DAYS.between(d, it.date) <= 7 }
         }
-        val order = open.sortedWith(compareBy<Task>({ if (it.priority == 3) 0 else 1 }, { if (examSoon(it)) 0 else 1 },
+        val peak = Days.peak(d)
+        val order = open.sortedWith(compareBy<Task>({ if (it === peak) 0 else 1 }, { if (it.priority == 3) 0 else 1 }, { if (examSoon(it)) 0 else 1 },
             { -it.priority }, { if (it.rank >= 0) it.rank else 999.0 }, { it.created }))
         val placed = ArrayList<Placement>()
         val left = ArrayList<Task>()

@@ -261,3 +261,87 @@ class ThemesActivity : SheetActivity() {
 
 /** Opens Settings → Weekly themes. */
 fun Activity.openThemes() = startActivity(Intent(this, ThemesActivity::class.java))
+
+// ---------- The Peak's moment ----------
+
+/** A short flag-up when the day's Peak is ticked: the mountain celebration, smaller and quicker. */
+class PeakMomentView(ctx: android.content.Context) : View(ctx) {
+    private var t = 0f
+    private val accent = ctx.getColor(R.color.accent)
+    private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        color = accent
+    }
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
+    private val ridge = android.graphics.Path()
+    private val flag = android.graphics.Path()
+
+    fun play(end: () -> Unit) {
+        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 1300
+        a.interpolator = android.view.animation.LinearInterpolator()
+        a.addUpdateListener {
+            t = it.animatedValue as Float
+            invalidate()
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) = end()
+        })
+        a.start()
+    }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val d = resources.displayMetrics.density
+        val alpha = minOf(1f, t / 0.1f) * minOf(1f, (1f - t) / 0.2f)
+        val w = 190f * d
+        val h = 150f * d
+        val left = (width - w) / 2f
+        val top = height * 0.38f - h / 2f
+        fill.color = context.getColor(R.color.surface)
+        fill.alpha = (245 * alpha).toInt()
+        c.drawRoundRect(left, top, left + w, top + h, 28f * d, 28f * d, fill)
+        val base = top + h * 0.62f
+        val cx = left + w / 2f
+        val peakX = cx + 6f * d
+        val peakY = base - 44f * d
+        ridge.rewind()
+        ridge.moveTo(cx - 60f * d, base)
+        ridge.lineTo(cx - 22f * d, base - 22f * d)
+        ridge.lineTo(peakX, peakY)
+        ridge.lineTo(cx + 34f * d, base - 20f * d)
+        ridge.lineTo(cx + 60f * d, base)
+        line.strokeWidth = 3f * d
+        line.alpha = (255 * alpha).toInt()
+        c.drawPath(ridge, line)
+        val f = ((t - 0.12f) / 0.3f).coerceIn(0f, 1f)
+        if (f > 0f) {
+            val k = android.view.animation.OvershootInterpolator(2.5f).getInterpolation(f)
+            val ft = peakY - 26f * d * k
+            c.drawLine(peakX, peakY, peakX, ft, line)
+            flag.rewind()
+            flag.moveTo(peakX, ft)
+            flag.lineTo(peakX + 17f * d * k, ft + 7f * d * k)
+            flag.lineTo(peakX, ft + 14f * d * k)
+            flag.close()
+            fill.color = accent
+            fill.alpha = (255 * alpha).toInt()
+            c.drawPath(flag, fill)
+        }
+        text.color = withAlpha(context.getColor(R.color.text_primary), (255 * alpha * ((t - 0.25f) / 0.15f).coerceIn(0f, 1f)).toInt())
+        text.textSize = 17f * d
+        text.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        c.drawText("Peak done", cx, base + 30f * d, text)
+    }
+}
+
+/** Plays the Peak's flag-up moment over the screen. */
+fun peakMoment(a: Activity) {
+    if (a.isFinishing) return
+    val content = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+    val v = PeakMomentView(a)
+    content.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    v.play { content.removeView(v) }
+}

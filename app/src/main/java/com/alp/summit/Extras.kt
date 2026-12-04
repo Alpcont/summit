@@ -371,6 +371,7 @@ class PlanActivity : SheetActivity() {
         t.repeatMask = p.repeatMask
         t.repeatRule = p.repeatRule
         Store.tasks.add(t)
+        if (p.peak) t.date?.let { Days.setPeak(it, t) }
         changed()
         input.setText("")
     }
@@ -441,6 +442,26 @@ class PlanActivity : SheetActivity() {
         val planned = Store.on(tomorrow)
         if (planned.isEmpty()) text(lists, "Nothing planned yet.", 15f, R.color.text_dim)
         for (t in planned) line(t, null) {}
+
+        // Eat the frog: one task tomorrow is the Peak (skippable).
+        val open = planned.filter { !it.isDone(tomorrow) }
+        if (open.isNotEmpty()) {
+            label(lists, "What's tomorrow's Peak?")
+            val peak = Days.peak(tomorrow)
+            val flow = FlowLayout(this)
+            for (t in open) {
+                val c = chip((if (t === peak) "⛰ " else "") + t.title, t === peak)
+                c.maxLines = 1
+                c.maxWidth = dp(260)
+                c.ellipsize = android.text.TextUtils.TruncateAt.END
+                c.setOnClickListener {
+                    Days.setPeak(tomorrow, if (t === peak) null else t)
+                    changed()
+                }
+                flow.addView(c)
+            }
+            lists.addView(flow)
+        }
 
         // Habit stacks that run tomorrow, with what to prepare tonight.
         prepSection()

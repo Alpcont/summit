@@ -1175,6 +1175,7 @@ class Parsed(var title: String) {
     var categoryId = ""
     var repeatMask = 0
     var repeatRule = ""
+    var peak = false                 // "!peak": the day's Peak
 
     /** "Tomorrow · 18:00 · 45m · Gym", or "" when nothing special was found. */
     fun summary(today: LocalDate): String {
@@ -1187,6 +1188,7 @@ class Parsed(var title: String) {
         Store.category(categoryId)?.let { parts.add(it.name) }
         if (priority == 3) parts.add("High")
         if (priority == 1) parts.add("Low")
+        if (peak) parts.add("⛰ Peak")
         return parts.joinToString("  ·  ")
     }
 }
@@ -1426,6 +1428,10 @@ fun parseQuick(text: String, today: LocalDate, categories: List<Category>): Pars
                 p.priority = 3
                 took = 1
             }
+            w == "!peak" -> {
+                p.peak = true
+                took = 1
+            }
             w == "!med" || w == "!medium" -> {
                 p.priority = 2
                 took = 1
@@ -1453,7 +1459,7 @@ fun parseQuick(text: String, today: LocalDate, categories: List<Category>): Pars
     if (p.repeatRule == "md") p.repeatRule = "md:" + start.dayOfMonth
 
     val rest = words.filterIndexed { k, _ -> !used[k] }
-    if (rest.isEmpty()) return Parsed(clean)     // only keywords: keep the line as it was typed
+    if (rest.isEmpty()) return Parsed(clean.replace(Regex("(?i)\\s*!peak\\b"), "").ifBlank { clean }).also { it.peak = p.peak }
     p.title = rest.joinToString(" ")
     // A word that is itself a category name picks that category ("gym tomorrow" -> Gym).
     if (p.categoryId.isEmpty()) {

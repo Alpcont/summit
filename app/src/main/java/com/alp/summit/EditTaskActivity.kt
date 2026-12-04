@@ -43,6 +43,8 @@ class EditTaskActivity : Activity() {
     private var category = ""
     private var habit = ""
     private var course = ""
+    private var peak = false     // the Peak of its day
+    private var startDate: LocalDate? = null   // the task's date when the form opened
     private val subs = ArrayList<Subtask>()
 
     private lateinit var titleInput: EditText
@@ -75,6 +77,8 @@ class EditTaskActivity : Activity() {
             category = t.categoryId
             habit = t.habitId
             course = t.courseId.ifEmpty { Store.courseOf(t)?.id ?: "" }
+            peak = Days.isPeak(t, day ?: t.date)
+            startDate = t.date
             for (s in t.subtasks) subs.add(Subtask(s.id, s.title))
             titleInput.setText(t.title)
             notesInput.setText(t.notes)
@@ -182,6 +186,7 @@ class EditTaskActivity : Activity() {
         add(priorityRow, "Low", priority == 1) { priority = 1 }
         add(priorityRow, "Medium", priority == 2) { priority = 2 }
         add(priorityRow, "High", priority == 3, getColor(R.color.danger)) { priority = 3 }
+        if (date != null) add(priorityRow, if (date == today) "⛰ Today's Peak" else "⛰ The day's Peak", peak) { peak = !peak }
 
         val categoryRow = findViewById<FlowLayout>(R.id.category_chips)
         categoryRow.removeAllViews()
@@ -458,6 +463,13 @@ class EditTaskActivity : Activity() {
         t.courseId = course
         t.subtasks.clear()
         t.subtasks.addAll(subs)
+        // The Peak of the day it is on (for a repeating task: the day it was opened from).
+        val peakDay = if (t.repeating) occurrence ?: date else date
+        val oldDay = occurrence ?: startDate
+        if (oldDay != null && oldDay != peakDay && Days.isPeak(t, oldDay)) Days.setPeak(oldDay, null)
+        if (peakDay != null) {
+            if (peak) Days.setPeak(peakDay, t) else if (Days.info(peakDay)?.peak == t.id) Days.setPeak(peakDay, null)
+        }
         val ids = subs.map { it.id }
         t.subDone.retainAll { key -> ids.any { key.endsWith("|$it") } }
         t.updated = System.currentTimeMillis()

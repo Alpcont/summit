@@ -71,7 +71,7 @@ open class TodayWidget : AppWidgetProvider() {
             if (ids == null || ids.isEmpty()) return
             Store.load(ctx)
             val today = LocalDate.now()
-            val all = Store.on(today)
+            val all = Days.peakFirst(today, Store.on(today))   // the day's Peak comes first
             val tasks = if (important) all.filter { it.priority >= 2 } else all
             val done = tasks.count { it.isDone(today) }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -132,7 +132,7 @@ open class TodayWidget : AppWidgetProvider() {
                 for (t in tasks) {
                     val isDone = t.isDone(today)
                     val row = RemoteViews(ctx.packageName, R.layout.widget_row)
-                    row.setTextViewText(R.id.w_title, t.title)
+                    row.setTextViewText(R.id.w_title, (if (Days.isPeak(t, today)) "🚩 " else "") + t.title)
                     row.setTextColor(R.id.w_title, if (isDone) cDim else cPrimary)
                     row.setInt(
                         R.id.w_title, "setPaintFlags",

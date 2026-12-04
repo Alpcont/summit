@@ -943,6 +943,7 @@ class DayTimelineView(ctx: Context) : View(ctx) {
     var runningId = ""        // the task the timer is on
     var runningExtra = 0      // its minutes that are not logged yet
     var nowMinutes = -1       // where the "now" line goes; below 0 = no line
+    var peakId = ""           // the day's Peak: its block gets a flag
 
     private var day: LocalDate = LocalDate.now()
     private var isToday = false
@@ -1197,7 +1198,7 @@ class DayTimelineView(ctx: Context) : View(ctx) {
             }
         }
 
-        val title = t?.title ?: e?.title ?: ""
+        val title = (if (t != null && t.id == peakId) "🚩 " else "") + (t?.title ?: e?.title ?: "")
         text.textSize = 14f * d
         text.color = if (done) cDim else if (e != null) cSecondary else cPrimary
         text.isStrikeThruText = done

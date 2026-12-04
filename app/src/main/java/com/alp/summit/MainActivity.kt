@@ -582,7 +582,8 @@ class MainActivity : Activity() {
         // Notes pinned to this day, and study blocks suggested before an exam (also in Calendar → Day).
         for (n in Store.notes.items.filter { !it.developer && it.pin == day }) list.addView(noteCard(n, today))
         for (sg in Courses.studyBlocks(this, day, today)) list.addView(suggestionCard(sg))
-        val visible = all.filter { filter.isEmpty() || it.categoryId == filter }
+        // The day's Peak sits at the very top.
+        val visible = Days.peakFirst(day, all.filter { filter.isEmpty() || it.categoryId == filter })
         if (visible.isEmpty()) list.addView(emptyText(if (isToday) "A clear day.\nAdd your first task below." else "Nothing planned for this day."))
         for (t in visible) list.addView(taskRow(t, day))
     }
@@ -846,6 +847,7 @@ class MainActivity : Activity() {
         val timelineLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         timelineLp.topMargin = dp(10)
         list.addView(timeline, timelineLp)
+        timeline.peakId = Days.peak(d)?.id ?: ""
         timeline.setData(d, isToday, all, events, LocalTime.now().hour * 60 + LocalTime.now().minute)
         timeline.onOpen = { openEditor(it, "", d) }
         timeline.onTick = { setDone(it, d, !it.isDone(d)) }
@@ -1052,6 +1054,7 @@ class MainActivity : Activity() {
             }
         )
         if (dayDone) list.postDelayed({ celebrate() }, 400)
+        else if (value && Days.isPeak(t, d)) list.postDelayed({ peakMoment(this) }, 250)
         if (Store.milestone != null) list.postDelayed({ celebrateBadge() }, if (dayDone) 3400 else 500)
         render()
     }
@@ -1210,6 +1213,7 @@ class MainActivity : Activity() {
             }
         )
         if (dayDone) list.postDelayed({ celebrate() }, 500)
+        else if (value && Days.isPeak(r.task, r.date)) list.postDelayed({ peakMoment(this) }, 250)
         if (Store.milestone != null) list.postDelayed({ celebrateBadge() }, if (dayDone) 3400 else 500)
         val token = ++settleToken
         list.postDelayed({ if (token == settleToken && !gestureActive) renderMoving() }, 430)
@@ -1276,6 +1280,11 @@ class MainActivity : Activity() {
         setMeta(row, t, d, animate)
 
         row.setOnClickListener { openEditor(t, "", d) }
+        // Today's Peak gets its own accent style.
+        r.view.background = if (Days.isPeak(t, d)) {
+            val accent = getColor(R.color.accent)
+            rounded(withAlpha(accent, 0x1A), dp(14), withAlpha(accent, 0x80), dp(1))
+        } else null
 
         // Subtasks can be ticked right in the list. They fold away once the task is done.
         val subs = row.findViewById<LinearLayout>(R.id.subs)
@@ -1306,6 +1315,7 @@ class MainActivity : Activity() {
             sb.append(text)
             if (color != 0) sb.setSpan(ForegroundColorSpan(color), start, sb.length, 0)
         }
+        if (Days.isPeak(t, d)) part("🚩 Peak", getColor(R.color.accent))
         if (t.priority == 3) part("High", getColor(R.color.danger))
         if (t.time >= 0) part(fmtTime(t.time), getColor(R.color.text_primary))
         if (t.duration > 0) part(fmtDuration(t.duration))
@@ -1374,6 +1384,11 @@ class MainActivity : Activity() {
         val step = Stacks.stepOf(t)
         if (!t.isDone(d) && step != null && step.twoMin.isNotBlank()) m.menu.add(0, 10, 0, "Did the 2-minute version (" + step.twoMin + ")")
         if (d != null && Planner.hasOwnOrder(d)) m.menu.add(0, 9, 0, "Sort automatically")
+        if (d != null) m.menu.add(0, 11, 0, when {
+            Days.isPeak(t, d) -> "Remove as Peak"
+            d == today -> "Make this today's Peak"
+            else -> "Make this the day's Peak"
+        })
         if (t.repeating && d != null) {
             m.menu.add(0, 5, 0, "Skip this day")
             m.menu.add(0, 6, 0, "Delete all repeats")
@@ -1403,6 +1418,11 @@ class MainActivity : Activity() {
                 10 -> {
                     Stacks.doMini(this, t, d)
                     setDone(t, d ?: today, true)
+                }
+                11 -> if (d != null) {
+                    Days.setPeak(d, if (Days.isPeak(t, d)) null else t)
+                    Store.save()
+                    renderMoving()
                 }
             }
             true
@@ -1631,6 +1651,7 @@ class MainActivity : Activity() {
             r.view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
             r.view.translationZ = 0f
             r.view.background = null
+            if (Days.isPeak(r.task, r.date)) bindRow(r, false)   // keeps the Peak's style
             if (!moved) {
                 // Held without moving: the menu.
                 r.view.translationY = 0f
@@ -1678,6 +1699,7 @@ class MainActivity : Activity() {
         t.repeatMask = p.repeatMask
         t.repeatRule = p.repeatRule
         Store.tasks.add(t)
+        if (p.peak) t.date?.let { Days.setPeak(it, t) }   // "!peak": the day's Peak
         Store.save()
         Reminders.schedule(this)
         input.setText("")
