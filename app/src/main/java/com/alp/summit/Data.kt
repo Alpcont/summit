@@ -140,8 +140,9 @@ object Store {
     val assignments = Shelf("assignments") { Assignment.from(it) }
     val sessions = Shelf("sessions") { FocusSession.from(it) }
     val routines = Shelf("routines") { Routine.from(it) }
+    val folders = Shelf("folders") { Folder.from(it) }
     /** Everything besides tasks that is kept on the device and synced the same way. */
-    val shelves: List<Shelf<*>> = listOf(habits, notes, courses, assignments, sessions, routines)
+    val shelves: List<Shelf<*>> = listOf(habits, notes, courses, assignments, sessions, routines, folders)
 
     // Bookkeeping for sync between devices (see Sync.kt).
     val syncedIds = HashSet<String>()       // tasks the cloud knows about; one missing here was deleted
@@ -870,6 +871,26 @@ class Habit(id: String = UUID.randomUUID().toString()) : Synced(id) {
 
 class CheckItem(val id: String, var text: String, var done: Boolean)
 
+/** A folder of notes in one notes list: "productivity", "developer" or "course:<course id>". One level only. */
+class Folder(id: String = UUID.randomUUID().toString()) : Synced(id) {
+    var name = ""
+    var section = "productivity"
+    var created = System.currentTimeMillis()
+
+    override fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("section", section)
+        .put("created", created).put("updated", updated)
+
+    companion object {
+        fun from(j: JSONObject): Folder {
+            val f = Folder(j.getString("id"))
+            f.name = j.optString("name")
+            f.section = j.optString("section", "productivity")
+            f.created = j.optLong("created", f.created)
+            return f
+        }
+    }
+}
+
 /** A note. Productivity notes can be pinned to a day; developer notes are about Summit itself. */
 class Note(id: String = UUID.randomUUID().toString()) : Synced(id) {
     var developer = false
@@ -888,6 +909,8 @@ class Note(id: String = UUID.randomUUID().toString()) : Synced(id) {
     val photos = ArrayList<String>()     // photo ids (files in photos/, synced separately, see Sync.kt)
     val tasked = HashSet<String>()       // lines already turned into tasks
     var doneIn = ""                      // developer note: the Summit version it was marked Done in (changelog)
+    var hidden = false                   // moved to the "Hidden" section of its list
+    var folder = ""                      // the folder it is in (Folder id), "" = loose
 
     val isCourse: Boolean get() = courseId.isNotEmpty()
 
@@ -902,6 +925,8 @@ class Note(id: String = UUID.randomUUID().toString()) : Synced(id) {
         if (courseId.isNotEmpty()) o.put("course", courseId)
         if (courseId.isNotEmpty() || kind != "plain") o.put("kind", kind)
         if (doneIn.isNotEmpty()) o.put("doneIn", doneIn)
+        if (hidden) o.put("hidden", true)
+        if (folder.isNotEmpty()) o.put("folder", folder)
         due?.let { o.put("due", it.toString()) }
         if (examId.isNotEmpty()) o.put("exam", examId)
         if (photos.isNotEmpty()) o.put("photos", JSONArray(photos))
@@ -929,6 +954,8 @@ class Note(id: String = UUID.randomUUID().toString()) : Synced(id) {
             n.due = j.dateOrNull("due")
             n.examId = j.optString("exam")
             n.doneIn = j.optString("doneIn")
+            n.hidden = j.optBoolean("hidden", false)
+            n.folder = j.optString("folder")
             j.optJSONArray("photos")?.let { p -> for (i in 0 until p.length()) n.photos.add(p.getString(i)) }
             n.tasked.addAll(stringSet(j.optJSONArray("tasked")))
             return n

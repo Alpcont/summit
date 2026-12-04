@@ -56,6 +56,7 @@ class MainActivity : Activity() {
         const val WEEK = 1
         const val DAY = 2
         const val UPCOMING = 3
+        const val EXAMS = 4
 
         // What a finger on a task line is doing.
         const val IDLE = 0
@@ -576,12 +577,13 @@ class MainActivity : Activity() {
             WEEK -> weekTitle(monday)
             DAY -> if (selected == today) "Today" else shortDay(selected)
             UPCOMING -> "Next 4 weeks"
+            EXAMS -> "Exams"
             else -> monthYear(month.atDay(1))
         }
         h.findViewById<View>(R.id.cal_prev).setOnClickListener { shift(-1) }
         h.findViewById<View>(R.id.cal_next).setOnClickListener { shift(1) }
         h.findViewById<View>(R.id.cal_menu).setOnClickListener { dayMenu(it, selected) }
-        if (calMode == UPCOMING) for (id in intArrayOf(R.id.cal_prev, R.id.cal_next, R.id.cal_menu, R.id.cal_grid)) {
+        if (calMode == UPCOMING || calMode == EXAMS) for (id in intArrayOf(R.id.cal_prev, R.id.cal_next, R.id.cal_menu, R.id.cal_grid)) {
             h.findViewById<View>(id).visibility = View.GONE
         }
 
@@ -596,7 +598,8 @@ class MainActivity : Activity() {
         mode("Week", calMode == WEEK) { setMode(WEEK) }
         mode("Day", calMode == DAY) { setMode(DAY) }
         mode("Upcoming", calMode == UPCOMING) { setMode(UPCOMING) }
-        if (calMode != UPCOMING && (selected != today || YearMonth.from(today) != month)) {
+        mode("Exams", calMode == EXAMS) { setMode(EXAMS) }
+        if (calMode != UPCOMING && calMode != EXAMS && (selected != today || YearMonth.from(today) != month)) {
             mode("Today", false) {
                 selected = today
                 month = YearMonth.from(today)
@@ -624,8 +627,10 @@ class MainActivity : Activity() {
             for ((d, tv) in scores) tv.text = scoreText(d)
         }
 
-        if (calMode == UPCOMING) {
-            renderUpcoming(list, today)
+        if (calMode == EXAMS) {
+            renderExams(list, today)
+        } else if (calMode == UPCOMING) {
+            renderUpcoming(list, today) { render() }
         } else if (calMode == DAY) {
             renderDay()
         } else if (calMode == MONTH) {
@@ -677,7 +682,7 @@ class MainActivity : Activity() {
 
     /** Arrows and swipes: one month, one week or one day (a swipe on the week strip passes 7 days). */
     private fun shift(dir: Int) {
-        if (calMode == UPCOMING) return
+        if (calMode == UPCOMING || calMode == EXAMS) return
         when (calMode) {
             WEEK -> selected = selected.plusWeeks(dir.toLong())
             DAY -> selected = selected.plusDays(dir.toLong())
@@ -757,7 +762,7 @@ class MainActivity : Activity() {
         card.addView(hint)
 
         // Events that last all day stay as lines; timed ones go into the timeline.
-        val events = PhoneCalendar.on(this, d)
+        val events = PhoneCalendar.on(this, d) + Courses.examEvents(d).filter { !it.allDay }
         addEvents(d, true)
 
         // Notes pinned to this day, and study blocks Summit suggests before an exam.
@@ -1081,7 +1086,8 @@ class MainActivity : Activity() {
 
     /** Lines for the phone calendar's events of a day (if switched on in Settings). Returns how many. */
     private fun addEvents(d: LocalDate, allDayOnly: Boolean = false): Int {
-        val events = PhoneCalendar.on(this, d).filter { !allDayOnly || it.allDay }
+        // The phone calendar's events, and the exams recorded in Summit.
+        val events = (Courses.examEvents(d) + PhoneCalendar.on(this, d)).filter { !allDayOnly || it.allDay }
         for (e in events) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -1108,6 +1114,10 @@ class MainActivity : Activity() {
             sub.setTextColor(getColor(R.color.text_secondary))
             words.addView(sub)
             row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (e.exam) {
+                row.background = rippled(rounded(0, dp(10)), getColor(R.color.text_primary))
+                row.setOnClickListener { startActivity(Intent(this, CoursesActivity::class.java)) }
+            }
             list.addView(row)
         }
         return events.size

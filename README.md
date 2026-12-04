@@ -58,8 +58,14 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   routine**, **Save this day as a routine**. Today also shows an "Auto-fill my day" chip.
 - **Routines**: saved sets of tasks (time, duration, category, priority, subtasks, reminders).
   Apply to any day from the day menu or the evening planning; manage them in Settings → Routines.
-- **Upcoming** (Calendar → Upcoming): the next 4 weeks by week: exams (with time, coloured by how
-  close), assignment sessions and deadlines, homework due, High priority tasks. Tap to open.
+- **Upcoming** (Calendar → Upcoming): the next 4 weeks by week. "Exams & deadlines": exams (with
+  time, coloured by how close), assignment sessions and deadlines, homework due, High priority
+  tasks; "Everything" adds all tasks and phone calendar events (the choice is remembered). Tap
+  to open. **Copy list** / **Share…** make a plain-text list of exams, deadlines and High tasks.
+- **Exams** (Calendar → Exams): every exam recorded, by month, with course colour, date, time and
+  countdown colour; past exams greyed at the bottom; + Add exam; Copy list / Share…. Exams also
+  show on the calendar: a dot in the course colour in Month and Week, a line in the day's list,
+  a block in the Day view (2 hours from its time, or all day).
 - **Voice add**: the microphone in the quick-add bar and in the evening planning. Speak in
   English; the words go into the bar so you see what quick-add understood before adding.
 - **Share into Summit**: share text, a link or pictures from any app to Summit: a new task (the
@@ -99,6 +105,12 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   says when). Hold a card to edit, mark or delete it.
 - **Task ↔ habit**: in the task form, pick a Habit. Ticking that task links the habit for the
   day, and linking the habit ticks the task.
+- **Folders and hiding**: every notes list (Productivity, Developer, each course notebook) can
+  have folders: "+ New folder", hold a folder to rename or delete it (deleting asks whether to
+  keep its notes), hold a note → Move to folder / Take out of folder. Hold a note → Hide: it goes
+  to "Hidden (n)" at the bottom (folded; tap to open). Notes pinned to a past day go there by
+  themselves and keep their pin. **Bullets**: the ● Bullet button, or "- " / "* " at the start of
+  a line; Enter starts the next bullet, Enter on an empty bullet ends the list.
 - **Course notes**: Notes → Courses shows a notebook per course in its colour. Entries are
   Homework (due date; "Make it a task" adds it as a task for that course), Lecture notes (text,
   checklists and photos from the camera or gallery; photos are shrunk to about 200 KB and sync),
@@ -173,6 +185,8 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
 2. **Done**: home-screen widget, streaks and stats, focus timer, smart quick-add, evening planning.
 3. **Done**: phone calendar events next to tasks; sync between phone and tablet (switched on
    in 3.2 with the Firebase file in the repo).
+8. **Done (5.3)**: tick box fix, hide notes, folders, bullets, Calendar Exams, exams on the
+   calendar, Upcoming "Everything", copy/share the list of exams and important tasks.
 7. **Done (5.2)**: auto-fill, sort automatically, routines, more repeats, Upcoming, voice add,
    share into Summit, photos and lines in all notes, evening reflection, What's new, rename
    subtasks in place. (5.1: notes widget, widget theme, exams soonest first.)

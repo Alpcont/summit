@@ -82,6 +82,15 @@ object Courses {
         return out.indices.sortedBy { order[it] }.map { out[it] }
     }
 
+    /** The exams of a day as calendar entries: timed (2 hours) if the exam has a time, else all day. */
+    fun examEvents(d: LocalDate): List<PhoneEvent> = active().flatMap { c ->
+        c.exams.filter { it.date == d }.map { e ->
+            val name = "Exam: " + c.code + " " + e.title.ifBlank { "" }.trim()
+            if (e.time >= 0) PhoneEvent(name.trim(), e.time, minOf(e.time + 120, 24 * 60), false, c.color, "", true)
+            else PhoneEvent(name.trim(), 0, 24 * 60, true, c.color, "", true)
+        }
+    }
+
     /** "today", "tomorrow", "in 5 days". */
     fun countdown(d: LocalDate, today: LocalDate): String {
         val n = ChronoUnit.DAYS.between(today, d)
@@ -250,6 +259,11 @@ class CoursesActivity : SheetActivity() {
         super.onResume()
         Sync.onRemoteChange = { render() }
         render()
+        // Opened from the Calendar's Exams view with "+ Add exam" for a course.
+        intent.getStringExtra("addExamFor")?.let { id ->
+            intent.removeExtra("addExamFor")
+            Store.courses.get(id)?.let { editExam(it, null) }
+        }
     }
 
     override fun onPause() {

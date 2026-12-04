@@ -9,7 +9,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** An appointment from the phone's own calendar (Google, Samsung, …). Shown next to tasks, never changed. */
-class PhoneEvent(val title: String, val start: Int, val end: Int, val allDay: Boolean, val color: Int, val place: String)
+class PhoneEvent(
+    val title: String, val start: Int, val end: Int, val allDay: Boolean, val color: Int, val place: String,
+    val exam: Boolean = false     // an exam recorded in Summit (shown like an event; tap opens Courses)
+)
 
 object PhoneCalendar {
     fun allowed(ctx: Context): Boolean =
