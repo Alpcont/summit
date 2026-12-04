@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     private var today: LocalDate = LocalDate.now()
     private var shown: LocalDate = LocalDate.now()      // the day on the Today page (swipe to change it)
     private var themeApplied = ""                    // the theme this screen was built with
+    private var fading = false                       // rebuilding for Night-light: fade the new screen in
+    private val themeWatch by lazy { ThemeWatch(this, { themeApplied }) { fading = true; recreate() } }
     private var swipeX = 0f                          // where a finger went down, for swiping between days
     private var swipeY = 0f
     private var swipeOk = false
@@ -121,6 +123,7 @@ class MainActivity : Activity() {
             tab = savedInstanceState.getInt("tab")
             savedInstanceState.getString("selected")?.let { selected = LocalDate.parse(it) }
             savedInstanceState.getString("shown")?.let { shown = LocalDate.parse(it) }
+            if (savedInstanceState.getBoolean("fadeIn")) ThemeWatch.fadeIn(this)
             month = YearMonth.from(selected)
         }
 
@@ -219,6 +222,7 @@ class MainActivity : Activity() {
         outState.putInt("tab", tab)
         outState.putString("selected", selected.toString())
         outState.putString("shown", shown.toString())
+        outState.putBoolean("fadeIn", fading)
     }
 
     override fun onResume() {
@@ -244,6 +248,7 @@ class MainActivity : Activity() {
         celebrateBadge()
         Focus.listeners.remove(focusListener)
         Focus.listeners.add(focusListener)
+        themeWatch.start()
         Focus.askRating(this)
         showWhatsNewOnce(this)
         Reminders.schedule(this)
@@ -351,6 +356,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Focus.listeners.remove(focusListener)
+        themeWatch.stop()
         Sync.onRemoteChange = null
         list.removeCallbacks(ticker)
     }

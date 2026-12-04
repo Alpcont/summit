@@ -13,5 +13,5 @@
     <color name="on_accent">#1A0D06</color>
     <color name="danger">#D9443F</color>
     <!-- The outline of an empty tick box: clear on this background without looking heavy. -->
-    <color name="box_outline">#8C847B</color>
+    <color name="box_outline">#A0968C</color>
 </resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sand: a darker, warmer beige than Light. Chosen in Settings (also Night-light by day). -->
+    <color name="bg">#E9DFCC</color>
+    <color name="surface">#DFD2BA</color>
+    <color name="surface2">#D8CAB0</color>
+    <color name="line">#D6C8AE</color>
+    <color name="text_primary">#2F261E</color>
+    <color name="text_secondary">#64564A</color>
+    <color name="text_dim">#857563</color>
+    <color name="accent">#C95A30</color>
+    <color name="accent_soft">#26C95A30</color>
+    <color name="on_accent">#F7EFE2</color>
+    <color name="danger">#9E3426</color>
+    <color name="box_outline">#8F7E68</color>
+</resources>

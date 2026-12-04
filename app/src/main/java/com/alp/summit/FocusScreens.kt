@@ -521,14 +521,12 @@ class FocusWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(ctx, FocusWidget::class.java))
             if (ids == null || ids.isEmpty()) return
             Store.load(ctx)
-            val theme = Look.widgetTheme(ctx)
-            val light = theme == "light"
-            val cPrimary = if (light) 0xFF1F1A16.toInt() else 0xFFF2F3F5.toInt()
-            val cSecondary = if (light) 0xFF6B6159.toInt() else 0xFF9096A0.toInt()
-            val accent = if (light) 0xFFF47A45.toInt() else 0xFFFF8552.toInt()
+            val wc = widgetColors(Look.widgetTheme(ctx))
+            val cPrimary = wc.primary
+            val cSecondary = wc.secondary
+            val accent = wc.accent
             val v = RemoteViews(ctx.packageName, R.layout.widget_focus)
-            v.setInt(R.id.wf_root, "setBackgroundResource",
-                if (light) R.drawable.widget_bg_light else if (theme == "grey") R.drawable.widget_bg_grey else R.drawable.widget_bg)
+            v.setInt(R.id.wf_root, "setBackgroundResource", wc.bg)
             v.setTextColor(R.id.wf_title, cPrimary)
             v.setTextColor(R.id.wf_task, cSecondary)
             v.setTextColor(R.id.wf_clock, cPrimary)

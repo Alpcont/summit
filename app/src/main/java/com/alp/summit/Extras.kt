@@ -23,6 +23,25 @@ import java.util.Locale
 abstract class SheetActivity : Activity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(Look.wrap(newBase))
+        themeApplied = Look.current
+    }
+
+    private var themeApplied = ""
+    private val themeWatch by lazy { ThemeWatch(this, { themeApplied }) { recreate() } }
+
+    override fun onResume() {
+        super.onResume()
+        // The theme changed while this screen was away (Settings, or Night-light's time).
+        if (Look.theme(this) != themeApplied) {
+            recreate()
+            return
+        }
+        themeWatch.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        themeWatch.stop()
     }
 
     protected lateinit var body: LinearLayout

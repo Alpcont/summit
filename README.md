@@ -89,8 +89,10 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   a note to open it, the header to open the Notes tab, + to write a new note.
 - **Widget theme**: Settings → Widgets → Widget theme: Same as app, Dark, Grey or Light, for all
   widgets (e.g. the app light, the widgets dark).
-- **Theme**: Settings → Theme switches Dark (default) → Grey (a softer charcoal) → Light, per
-  device. All screens and both widgets follow it.
+- **Theme**: Settings → Theme: Dark (default), Grey (a softer charcoal), Light, Sand (a darker,
+  warmer beige) or Night-light (Sand by day, warmer Amber in the evening; times in Settings,
+  07:00 and 19:00 by default; the change fades in by itself while Summit is open). Per device.
+  All screens and the widgets follow it.
 - **Chains** (don't break the chain), flame cards: switch One / Marked / All at the top.
   One shows a big card per habit (swipe sideways, page dots): a giant streak number over a
   flame that burns warmer and brighter the longer the chain, the last 5 weeks (this week as
@@ -185,6 +187,7 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
 2. **Done**: home-screen widget, streaks and stats, focus timer, smart quick-add, evening planning.
 3. **Done**: phone calendar events next to tasks; sync between phone and tablet (switched on
    in 3.2 with the Firebase file in the repo).
+9. **Done (5.4)**: tick boxes into the content column, Sand and Night-light themes.
 8. **Done (5.3)**: tick box fix, hide notes, folders, bullets, Calendar Exams, exams on the
    calendar, Upcoming "Everything", copy/share the list of exams and important tasks.
 7. **Done (5.2)**: auto-fill, sort automatically, routines, more repeats, Upcoming, voice add,
