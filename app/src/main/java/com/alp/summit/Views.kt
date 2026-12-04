@@ -327,7 +327,7 @@ class BoxView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     private val measure = PathMeasure()
     private val pop = OvershootInterpolator(3f)
     private val rect = RectF()
-    private val outlineColor = ctx.getColor(R.color.text_dim)
+    private val outlineColor = ctx.getColor(R.color.box_outline)
     private val tickColor = ctx.getColor(R.color.bg)
 
     fun setChecked(value: Boolean, animate: Boolean) {
@@ -358,7 +358,7 @@ class BoxView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         val r = s * 0.3f
         rect.set(l, t, l + s, t + s)
         if (p < 1f) {
-            outline.strokeWidth = 1.6f * d
+            outline.strokeWidth = 1.7f * d
             outline.color = outlineColor
             c.drawRoundRect(rect, r, r, outline)
         }
@@ -1379,9 +1379,13 @@ class MonthGridView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), headerH + rows() * cellH)
     }
 
+    private var examsOn: Map<LocalDate, List<Int>> = emptyMap()
+
     override fun onDraw(c: Canvas) {
         val d = resources.displayMetrics.density
         val cw = width / 7f
+        examsOn = Courses.active().flatMap { co -> co.exams.map { Pair(it.date, Look.tone(co.color)) } }
+            .groupBy({ it.first }, { it.second })
         text.typeface = Typeface.DEFAULT
         text.textSize = 12f * d
         text.color = cDim
@@ -1415,6 +1419,16 @@ class MonthGridView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet?
                     else -> cDim
                 }
                 c.drawText(date.dayOfMonth.toString(), cx, cy + 5.5f * d, text)
+
+                // An exam that day: a small dot in the course colour, top right of the number.
+                val exams = examsOn[date]
+                if (exams != null) {
+                    shape.style = Paint.Style.FILL
+                    for ((k, col) in exams.take(3).withIndex()) {
+                        shape.color = col
+                        c.drawCircle(cx + (15f + k * 6f) * d, cy - 14f * d, 3.2f * d, shape)
+                    }
+                }
 
                 // Completion bar: how much of that day's tasks are ticked.
                 val (done, total) = Store.progress(date)

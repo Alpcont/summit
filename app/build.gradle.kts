@@ -11,8 +11,8 @@ android {
         applicationId = "com.alp.summit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "5.2"
+        versionCode = 16
+        versionName = "5.3"
     }
 
     // Fixed key so every new APK installs as an update over the previous one.

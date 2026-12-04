@@ -15,6 +15,16 @@ fun appVersion(ctx: Context): String = try {
 
 /** Every Summit version and what changed in it, newest first. */
 val CHANGELOG: List<Pair<String, List<String>>> = listOf(
+    "5.3" to listOf(
+        "Fix: tick boxes on Today: a clearer outline in every theme, lined up with the task's title",
+        "Hide a note (hold it → Hide); hidden notes and notes pinned to a past day go to \"Hidden\" at the bottom",
+        "Folders in every notes list (and in each course notebook): create, rename, delete, move notes in and out",
+        "Bullets in notes: the Bullet button, or \"- \" / \"* \" at the start of a line; Enter continues the list",
+        "Calendar → Exams: every exam by month, past ones greyed; + Add exam",
+        "Exams on the calendar: a dot in the course colour, in the day's list and as a block in the Day view",
+        "Upcoming: \"Exams & deadlines\" or \"Everything\" (all tasks and calendar events)",
+        "Copy or share a list of exams, deadlines and High tasks, e.g. to paste into a chat with Claude"
+    ),
     "5.2" to listOf(
         "Auto-fill my day: untimed tasks go into the free time between 09:00 and 22:00, with a preview and Undo",
         "Sort automatically: a day back to the normal order (hold menu and the day's ⋮ menu)",

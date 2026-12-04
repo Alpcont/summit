@@ -32,10 +32,13 @@ private val TYPES = listOf("bug" to "Bug", "idea" to "Idea", "change" to "Change
 fun typeName(type: String): String = TYPES.firstOrNull { it.first == type }?.second ?: "Idea"
 
 /** Opens a note; `developer` decides the kind of a new one. */
-fun Activity.openNote(note: Note?, developer: Boolean = false, pin: LocalDate? = null, course: String = "", kind: String = "plain") {
+fun Activity.openNote(
+    note: Note?, developer: Boolean = false, pin: LocalDate? = null, course: String = "", kind: String = "plain", folder: String = ""
+) {
     val i = Intent(this, NoteActivity::class.java)
     if (note != null) i.putExtra("id", note.id) else {
         i.putExtra("developer", developer)
+        if (folder.isNotEmpty()) i.putExtra("folder", folder)
         pin?.let { i.putExtra("pin", it.toString()) }
         if (course.isNotEmpty()) i.putExtra("course", course).putExtra("kind", kind)
     }
@@ -59,7 +62,7 @@ fun examTopics(courseId: String, examId: String): List<String> {
 }
 
 /** A line of a note as a task title: without bullets, or null for an empty line. */
-fun noteLine(line: String): String? = line.trim().trimStart('-', '•', '*', '·', '–', ' ').trim().takeIf { it.isNotEmpty() }
+fun noteLine(line: String): String? = line.trim().trimStart('-', '•', '●', '*', '·', '–', ' ').trim().takeIf { it.isNotEmpty() }
 
 /** A small card for a note, used on the Notes tab, in the Day view and in evening planning. */
 fun Activity.noteCard(n: Note, today: LocalDate, showPin: Boolean = true): View {
@@ -180,6 +183,8 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
     }
 
     private var notebook: String? = null      // the course notebook that is open, or null for the list
+    private var folderOpen: String? = null    // the folder that is open, or null for the whole list
+    private var hiddenOpen = false            // the "Hidden" section is folded open
 
     /** "productivity", "courses" or "developer". */
     private fun mode(): String = prefs(a).getString("notesMode", null)
@@ -188,8 +193,8 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
     /** The + button: a note of the kind that is showing. In Courses, ask for the course (if none is open) and the kind. */
     private fun addNote() {
         when (mode()) {
-            "developer" -> a.openNote(null, true)
-            "productivity" -> a.openNote(null, false)
+            "developer" -> a.openNote(null, true, folder = folderOpen ?: "")
+            "productivity" -> a.openNote(null, false, folder = folderOpen ?: "")
             else -> {
                 val courses = Courses.active()
                 if (courses.isEmpty()) {
@@ -198,7 +203,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
                 }
                 fun kindFor(courseId: String) {
                     AlertDialog.Builder(a).setTitle("New entry").setItems(KINDS.map { it.second }.toTypedArray()) { _, i ->
-                        a.openNote(null, course = courseId, kind = KINDS[i].first)
+                        a.openNote(null, course = courseId, kind = KINDS[i].first, folder = if (courseId == notebook) folderOpen ?: "" else "")
                     }.show()
                 }
                 val open = notebook
@@ -236,6 +241,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
                 p.edit().putString("notesMode", value).apply()
                 query = ""
                 notebook = null
+                folderOpen = null
                 rerender()
             }
             seg.addView(b, LinearLayout.LayoutParams(0, dp(36), 1f))
@@ -320,16 +326,19 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         }
         if (!developer) {
             val notes = Store.notes.items.filter { !it.developer && !it.isCourse }
-            val pinned = notes.filter { val p = it.pin; p != null && !p.isBefore(today) }.sortedBy { it.pin }
-            val rest = notes.filter { it !in pinned }.sortedByDescending { it.updated }
-            if (notes.isEmpty()) empty(content, "Ideas, lists, plans. Pin a note to a day to see it in that day's plan. Tap + to start one.")
-            if (pinned.isNotEmpty()) {
-                section(content, "Pinned to a day")
-                for (n in pinned) content.addView(card(n, today))
-            }
-            if (rest.isNotEmpty()) {
-                if (pinned.isNotEmpty()) section(content, "Other notes")
-                for (n in rest) content.addView(card(n, today))
+            if (notes.isEmpty() && Store.folders.none { it.section == "productivity" })
+                empty(content, "Ideas, lists, plans. Pin a note to a day to see it in that day's plan. Tap + to start one.")
+            grouped(content, notes, "productivity", today) { visible ->
+                val pinned = visible.filter { it.pin != null }.sortedBy { it.pin }
+                val rest = visible.filter { it !in pinned }.sortedByDescending { it.updated }
+                if (pinned.isNotEmpty()) {
+                    section(content, "Pinned to a day")
+                    for (n in pinned) content.addView(card(n, today))
+                }
+                if (rest.isNotEmpty()) {
+                    if (pinned.isNotEmpty()) section(content, "Other notes")
+                    for (n in rest) content.addView(card(n, today))
+                }
             }
             content.addView(View(a), LinearLayout.LayoutParams(1, dp(80)))   // room for the + button
             return
@@ -429,7 +438,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         }
         if (notes.isEmpty()) empty(content, "Bugs, ideas and changes for Summit itself. \"Copy for Claude\" turns the open ones into one prompt. Tap + to add one.")
         else if (shown.isEmpty()) empty(content, if (filter == "done") "Nothing marked Done yet." else "No open notes here.")
-        for (n in shown) content.addView(card(n, today))
+        grouped(content, shown, "developer", today) { visible -> for (n in visible) content.addView(card(n, today)) }
         content.addView(View(a), LinearLayout.LayoutParams(1, dp(80)))
     }
 
@@ -450,6 +459,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         back.setPadding(0, dp(16), dp(16), dp(4))
         back.setOnClickListener {
             notebook = null
+            folderOpen = null
             rerender()
         }
         content.addView(back)
@@ -492,13 +502,15 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
 
         val shown = notes.filter { kind == "all" || it.kind == kind }
         if (shown.isEmpty()) empty(content, "Nothing here yet. Tap + to add homework, lecture notes, exam topics or a note.")
-        // Homework first (by due date), then the rest, newest first.
-        val homework = shown.filter { it.kind == "homework" }.sortedWith(compareBy({ it.due ?: LocalDate.MAX }, { it.created }))
-        val rest = shown.filter { it.kind != "homework" }.sortedByDescending { it.updated }
-        if (homework.isNotEmpty() && kind == "all") section(content, "Homework")
-        for (n in homework) content.addView(card(n, today))
-        if (rest.isNotEmpty() && kind == "all" && homework.isNotEmpty()) section(content, "Notes")
-        for (n in rest) content.addView(card(n, today))
+        grouped(content, shown, "course:" + open.id, today) { visible ->
+            // Homework first (by due date), then the rest, newest first.
+            val homework = visible.filter { it.kind == "homework" }.sortedWith(compareBy({ it.due ?: LocalDate.MAX }, { it.created }))
+            val rest = visible.filter { it.kind != "homework" }.sortedByDescending { it.updated }
+            if (homework.isNotEmpty() && kind == "all") section(content, "Homework")
+            for (n in homework) content.addView(card(n, today))
+            if (rest.isNotEmpty() && kind == "all" && homework.isNotEmpty()) section(content, "Notes")
+            for (n in rest) content.addView(card(n, today))
+        }
         content.addView(View(a), LinearLayout.LayoutParams(1, dp(80)))
     }
 
@@ -538,6 +550,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         }
         card.setOnClickListener {
             notebook = course.id
+            folderOpen = null
             rerender()
         }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -633,7 +646,197 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
             card.addView(tv)
         }
         card.setOnClickListener { a.openNote(n) }
+        card.setOnLongClickListener {
+            noteMenu(n, card)
+            true
+        }
         return card
+    }
+
+    // ----- Hidden notes and folders -----
+
+    /** Hidden by hand, or pinned to a day that is over (it keeps its pin). */
+    private fun hiddenNow(n: Note, today: LocalDate): Boolean = n.hidden || (n.pin?.isBefore(today) == true)
+
+    private fun sectionOf(n: Note): String = when {
+        n.developer -> "developer"
+        n.isCourse -> "course:" + n.courseId
+        else -> "productivity"
+    }
+
+    /**
+     * A notes list with its folders: the folders on top (or the open folder's notes), then the
+     * visible notes (drawn by `show`), then "Hidden (n)", folded away until tapped.
+     */
+    private fun grouped(content: LinearLayout, all: List<Note>, section: String, today: LocalDate, show: (List<Note>) -> Unit) {
+        val folders = Store.folders.items.filter { it.section == section }.sortedBy { it.name.lowercase() }
+        val open = folders.firstOrNull { it.id == folderOpen }
+        if (open == null) folderOpen = null
+        val here = if (open != null) all.filter { it.folder == open.id } else all.filter { n -> folders.none { it.id == n.folder } }
+        if (open != null) {
+            val back = a.mtext("‹  All notes", 13.5f, 700, c(R.color.text_secondary))
+            back.setPadding(0, dp(16), dp(16), dp(2))
+            back.setOnClickListener {
+                folderOpen = null
+                rerender()
+            }
+            content.addView(back)
+            val name = a.mtext(open.name, 20f, 800, c(R.color.text_primary))
+            name.setPadding(0, dp(4), 0, 0)
+            name.setOnLongClickListener {
+                folderMenu(open, name)
+                true
+            }
+            content.addView(name)
+            if (here.isEmpty()) empty(content, "No notes in this folder yet. Tap + to write one here, or hold a note → Move to folder.")
+        } else {
+            for (f in folders) content.addView(folderCard(f, all.count { it.folder == f.id && !hiddenNow(it, today) }))
+            val add = a.mtext("+  New folder", 13.5f, 700, c(R.color.accent))
+            add.setPadding(0, dp(12), dp(16), dp(4))
+            add.setOnClickListener { nameFolder(null, section) }
+            content.addView(add)
+        }
+        show(here.filter { !hiddenNow(it, today) })
+        val hidden = here.filter { hiddenNow(it, today) }.sortedByDescending { it.updated }
+        if (hidden.isNotEmpty()) {
+            val head = a.mtext("Hidden (${hidden.size})  " + (if (hiddenOpen) "⌄" else "›"), 14f, 700, c(R.color.text_secondary))
+            head.setPadding(0, dp(24), dp(16), dp(6))
+            head.setOnClickListener {
+                hiddenOpen = !hiddenOpen
+                rerender()
+            }
+            content.addView(head)
+            if (hiddenOpen) for (n in hidden) content.addView(card(n, today).also { it.alpha = 0.6f })
+        }
+    }
+
+    private fun folderCard(f: Folder, count: Int): View {
+        val row = LinearLayout(a)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = rippled(rounded(raised(), dp(14)), c(R.color.text_primary))
+        row.elevation = if (light) dp(1).toFloat() else 0f
+        row.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val icon = ImageView(a)
+        icon.setImageResource(R.drawable.ic_folder)
+        icon.setColorFilter(c(R.color.accent))
+        row.addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
+        val name = a.mtext(f.name, 15f, 700, c(R.color.text_primary))
+        name.setPadding(dp(12), 0, dp(8), 0)
+        row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(a.mtext("$count  ›", 13f, 600, c(R.color.text_secondary)))
+        row.setOnClickListener {
+            folderOpen = f.id
+            hiddenOpen = false
+            rerender()
+        }
+        row.setOnLongClickListener {
+            folderMenu(f, row)
+            true
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(8)
+        row.layoutParams = lp
+        return row
+    }
+
+    /** New folder (`f` null) or a new name for one. */
+    private fun nameFolder(f: Folder?, section: String) {
+        val input = EditText(a)
+        input.hint = "Folder name, e.g. Travel"
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.setText(f?.name ?: "")
+        val box = FrameLayout(a)
+        box.setPadding(dp(24), dp(8), dp(24), 0)
+        box.addView(input)
+        AlertDialog.Builder(a).setTitle(if (f == null) "New folder" else "Rename folder").setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val folder = f ?: Folder().also {
+                    it.section = section
+                    Store.folders.add(it)
+                }
+                folder.name = name
+                folder.touch()
+                Store.save()
+                rerender()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun folderMenu(f: Folder, anchor: View) {
+        val m = android.widget.PopupMenu(a, anchor, Gravity.END)
+        m.menu.add(0, 1, 0, "Rename")
+        m.menu.add(0, 2, 0, "Delete")
+        m.setOnMenuItemClickListener {
+            if (it.itemId == 1) nameFolder(f, f.section) else {
+                val inside = Store.notes.items.filter { n -> n.folder == f.id }
+                fun drop(keepNotes: Boolean) {
+                    val now = System.currentTimeMillis()
+                    for (n in inside) {
+                        if (keepNotes) {
+                            n.folder = ""
+                            n.updated = now
+                        } else {
+                            for (id in n.photos) Sync.deletePhoto(a, id)
+                            Store.notes.remove(n)
+                        }
+                    }
+                    Store.folders.remove(f)
+                    if (folderOpen == f.id) folderOpen = null
+                    Store.save()
+                    rerender()
+                }
+                val d = AlertDialog.Builder(a).setTitle("Delete folder \"${f.name}\"?")
+                if (inside.isEmpty()) d.setPositiveButton("Delete") { _, _ -> drop(true) }
+                else d.setMessage("It has " + plural(inside.size, "note") + ". Keep them (they move out of the folder) or delete them too?")
+                    .setPositiveButton("Keep the notes") { _, _ -> drop(true) }
+                    .setNeutralButton("Delete notes too") { _, _ -> drop(false) }
+                d.setNegativeButton("Cancel", null).show()
+            }
+            true
+        }
+        m.show()
+    }
+
+    /** Hold a note: hide or unhide it, move it into or out of a folder. */
+    private fun noteMenu(n: Note, anchor: View) {
+        val today = LocalDate.now()
+        val m = android.widget.PopupMenu(a, anchor, Gravity.END)
+        val autoHidden = !n.hidden && n.pin?.isBefore(today) == true
+        if (!autoHidden) m.menu.add(0, 1, 0, if (n.hidden) "Unhide" else "Hide")
+        if (autoHidden) m.menu.add(0, 4, 0, "Unhide (remove the past pin)")
+        m.menu.add(0, 2, 0, "Move to folder…")
+        if (n.folder.isNotEmpty()) m.menu.add(0, 3, 0, "Take out of folder")
+        m.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> n.hidden = !n.hidden
+                3 -> n.folder = ""
+                4 -> {
+                    n.pin = null
+                    n.hidden = false
+                }
+                2 -> {
+                    val folders = Store.folders.items.filter { f -> f.section == sectionOf(n) }.sortedBy { f -> f.name.lowercase() }
+                    if (folders.isEmpty()) {
+                        Toast.makeText(a, "No folders here yet: tap \"+ New folder\" first.", Toast.LENGTH_LONG).show()
+                        return@setOnMenuItemClickListener true
+                    }
+                    AlertDialog.Builder(a).setTitle("Move to").setItems(folders.map { f -> f.name }.toTypedArray()) { _, i ->
+                        n.folder = folders[i].id
+                        n.touch()
+                        Store.save()
+                        rerender()
+                    }.show()
+                    return@setOnMenuItemClickListener true
+                }
+            }
+            n.touch()
+            Store.save()
+            rerender()
+            true
+        }
+        m.show()
     }
 }
 
@@ -661,6 +864,7 @@ class NoteActivity : SheetActivity() {
             it.developer = intent.getBooleanExtra("developer", false)
             it.pin = intent.getStringExtra("pin")?.let { s -> LocalDate.parse(s) }
             it.courseId = intent.getStringExtra("course") ?: ""
+            it.folder = intent.getStringExtra("folder") ?: ""
             if (it.courseId.isNotEmpty()) it.kind = intent.getStringExtra("kind") ?: "plain"
             if (it.kind == "homework") it.due = today.plusDays(7)
         }
@@ -698,6 +902,14 @@ class NoteActivity : SheetActivity() {
         val tLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         tLp.topMargin = dp(8)
         body.addView(textInput, tLp)
+
+        // Bullets: the button, "- " or "* " at the start of a line, Enter continues, Enter on an empty bullet ends.
+        val bulletBtn = chip("●  Bullet", false)
+        bulletBtn.setOnClickListener { toggleBullet() }
+        val bl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        bl.topMargin = dp(8)
+        body.addView(bulletBtn, bl)
+        textInput.addTextChangedListener(BulletWatcher(textInput))
 
         // Photos (lecture notes and any course note that has some): slides, the whiteboard.
         photosBox = LinearLayout(this)
@@ -874,6 +1086,16 @@ class NoteActivity : SheetActivity() {
             options.addView(pins)
             text(options, "A pinned note shows in that day's Day view and in the evening planning before it.", 13f, R.color.text_dim, 10)
         }
+    }
+
+    /** Adds or removes "● " at the start of the line the cursor is on. */
+    private fun toggleBullet() {
+        val e = textInput.text
+        val pos = textInput.selectionStart.coerceAtLeast(0)
+        val start = e.toString().lastIndexOf('\n', pos - 1).let { if (it < 0) 0 else it + 1 }
+        if (e.toString().startsWith(BULLET, start)) e.delete(start, start + BULLET.length)
+        else e.insert(start, BULLET)
+        textInput.requestFocus()
     }
 
     // ---------- Course notes ----------
@@ -1225,4 +1447,52 @@ class PhotoProvider : android.content.ContentProvider() {
     override fun insert(uri: android.net.Uri, values: android.content.ContentValues?): android.net.Uri? = null
     override fun delete(uri: android.net.Uri, s: String?, a: Array<out String>?): Int = 0
     override fun update(uri: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?): Int = 0
+}
+
+const val BULLET = "● "
+
+/**
+ * Bullet lists while typing: "- " or "* " at the start of a line becomes "● "; Enter on a bullet
+ * line starts the next bullet; Enter on an empty bullet ends the list.
+ */
+class BulletWatcher(private val field: EditText) : TextWatcher {
+    private var busy = false
+    private var at = -1
+    private var added = 0
+
+    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+        if (busy) return
+        at = start
+        added = count
+    }
+
+    override fun afterTextChanged(e: Editable?) {
+        if (busy || e == null || added != 1 || at < 0 || at >= e.length) return
+        busy = true
+        try {
+            val text = e.toString()
+            val ch = text[at]
+            val lineStart = text.lastIndexOf('\n', at - 1).let { if (it < 0) 0 else it + 1 }
+            if (ch == ' ') {
+                val typed = text.substring(lineStart, at + 1)
+                if (typed == "- " || typed == "* ") e.replace(lineStart, at + 1, BULLET)
+            } else if (ch == '\n') {
+                val line = text.substring(lineStart, at)
+                if (line.startsWith(BULLET)) {
+                    if (line.trim() == BULLET.trim()) {
+                        // An empty bullet: the list ends here.
+                        e.delete(lineStart, at + 1)
+                    } else {
+                        e.insert(at + 1, BULLET)
+                        field.setSelection(at + 1 + BULLET.length)
+                    }
+                }
+            }
+        } finally {
+            busy = false
+            added = 0
+        }
+    }
 }

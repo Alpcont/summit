@@ -38,7 +38,7 @@ object Planner {
         val open = Store.on(d).filter { !it.isDone(d) && it.time < 0 && !it.repeating }
         val busy = ArrayList<Pair<Int, Int>>()
         for (t in Store.on(d)) if (t.time >= 0) busy.add(Pair(t.time, t.time + maxOf(t.duration, 30)))
-        for (e in PhoneCalendar.on(ctx, d)) if (!e.allDay) busy.add(Pair(e.start, e.end))
+        for (e in PhoneCalendar.on(ctx, d) + Courses.examEvents(d)) if (!e.allDay) busy.add(Pair(e.start, e.end))
         val now = LocalTime.now()
         val from = if (d == today) maxOf(FROM, (now.hour * 60 + now.minute + 14) / 15 * 15) else FROM
         fun examSoon(t: Task): Boolean {
@@ -383,30 +383,43 @@ class RoutineActivity : SheetActivity() {
 
 // ---------- Upcoming: the next 4 weeks ----------
 
-/** Something coming up: an exam, an assignment session or deadline, homework, a High task. */
-class Upcoming(val date: LocalDate, val time: Int, val title: String, val sub: String, val color: Int, val open: (Activity) -> Unit)
+/**
+ * Something coming up. `kind`: "exam", "deadline" (assignment), "homework", "session" (assignment),
+ * "high" (High priority task), "task" or "event" (the "Everything" view only).
+ */
+class Upcoming(
+    val date: LocalDate, val time: Int, val title: String, val sub: String, val color: Int, val kind: String,
+    val open: ((Activity) -> Unit)?
+)
 
-fun upcomingItems(ctx: android.content.Context, today: LocalDate): List<Upcoming> {
-    val end = today.plusDays(27)
+/** The exam's colour by how close it is: calm (course colour), orange within 7 days, red within 2. */
+fun examColor(ctx: android.content.Context, c: Course, date: LocalDate, from: LocalDate): Int {
+    val n = ChronoUnit.DAYS.between(from, date)
+    return when {
+        n < 0 -> ctx.getColor(R.color.text_dim)
+        n > 7 -> Look.tone(c.color)
+        n > 2 -> ctx.getColor(R.color.accent)
+        else -> ctx.getColor(R.color.danger)
+    }
+}
+
+fun upcomingItems(
+    ctx: android.content.Context, today: LocalDate, end: LocalDate = today.plusDays(27), everything: Boolean = false
+): List<Upcoming> {
     val out = ArrayList<Upcoming>()
     fun inRange(d: LocalDate) = !d.isBefore(today) && !d.isAfter(end)
     // Exams, coloured by how close they are.
     for (c in Courses.active()) for (e in c.exams) if (inRange(e.date)) {
-        val n = ChronoUnit.DAYS.between(today, e.date)
-        val color = when {
-            n > 7 -> Look.tone(c.color)
-            n > 2 -> ctx.getColor(R.color.accent)
-            else -> ctx.getColor(R.color.danger)
-        }
-        out.add(Upcoming(e.date, e.time, c.code + " " + e.title.ifBlank { "exam" }, "Exam  ·  " + Courses.countdown(e.date, today), color) {
+        out.add(Upcoming(e.date, e.time, c.code + " " + e.title.ifBlank { "exam" }, "Exam  ·  " + Courses.countdown(e.date, today),
+            examColor(ctx, c, e.date, today), "exam") {
             it.startActivity(Intent(it, CoursesActivity::class.java))
         })
     }
-    // Assignments: deadlines and sessions.
+    // Assignment deadlines.
     for (a in Store.assignments) {
         val course = Store.courses.get(a.courseId)
         val color = course?.let { Look.tone(it.color) } ?: ctx.getColor(R.color.accent)
-        if (inRange(a.deadline)) out.add(Upcoming(a.deadline, -1, a.title, "Assignment due" + (course?.let { "  ·  " + it.code } ?: ""), color) {
+        if (inRange(a.deadline)) out.add(Upcoming(a.deadline, -1, a.title, "Assignment due" + (course?.let { "  ·  " + it.code } ?: ""), color, "deadline") {
             it.startActivity(Intent(it, AssignmentActivity::class.java).putExtra("id", a.id))
         })
     }
@@ -416,37 +429,109 @@ fun upcomingItems(ctx: android.content.Context, today: LocalDate): List<Upcoming
         if (!inRange(d)) continue
         val course = Store.courses.get(n.courseId)
         out.add(Upcoming(d, -1, n.title.ifBlank { "Homework" }, "Homework due" + (course?.let { "  ·  " + it.code } ?: ""),
-            course?.let { Look.tone(it.color) } ?: ctx.getColor(R.color.accent)) { it.openNote(n) })
+            course?.let { Look.tone(it.color) } ?: ctx.getColor(R.color.accent), "homework") { it.openNote(n) })
     }
-    // Assignment sessions and High tasks (a repeating High task only once, on its next day).
+    // Tasks: assignment sessions and High tasks (a repeating one only on its next day); with "everything", all of them.
     for (t in Store.tasks) {
         val isSession = t.origin.startsWith("asg|")
-        if (!isSession && t.priority != 3) continue
-        val day: LocalDate? = if (!t.repeating) t.date?.takeIf { inRange(it) && !t.done } else {
+        if (!everything && !isSession && t.priority != 3) continue
+        val days = ArrayList<LocalDate>()
+        if (!t.repeating) t.date?.takeIf { inRange(it) && !t.done }?.let { days.add(it) } else {
             var d = today
-            var found: LocalDate? = null
             while (!d.isAfter(end)) {
                 if (t.occursOn(d) && !t.isDone(d)) {
-                    found = d
-                    break
+                    days.add(d)
+                    if (!everything) break
                 }
                 d = d.plusDays(1)
             }
-            found
         }
-        if (day == null) continue
-        out.add(Upcoming(day, t.time, t.title, (if (isSession) "Assignment session" else "High priority") +
-            (if (t.repeating) "  ·  " + t.repeatText() else ""),
-            Store.colorOf(t) ?: ctx.getColor(if (isSession) R.color.accent else R.color.danger)) {
-            it.startActivity(Intent(it, EditTaskActivity::class.java).putExtra("id", t.id).putExtra("date", day.toString()))
-        })
+        for (day in days) {
+            val kind = if (isSession) "session" else if (t.priority == 3) "high" else "task"
+            out.add(Upcoming(day, t.time, t.title, (when (kind) {
+                "session" -> "Assignment session"
+                "high" -> "High priority"
+                else -> "Task"
+            }) + (if (t.repeating) "  ·  " + t.repeatText() else ""),
+                Store.colorOf(t) ?: ctx.getColor(if (kind == "high") R.color.danger else R.color.accent), kind) {
+                it.startActivity(Intent(it, EditTaskActivity::class.java).putExtra("id", t.id).putExtra("date", day.toString()))
+            })
+        }
+    }
+    // With "everything": the phone calendar's events too.
+    if (everything) {
+        var d = today
+        while (!d.isAfter(end)) {
+            for (e in PhoneCalendar.on(ctx, d)) out.add(Upcoming(d, if (e.allDay) -1 else e.start, e.title,
+                "Calendar" + (if (e.place.isNotBlank()) "  ·  " + e.place else ""), Look.tone(e.color), "event", null))
+            d = d.plusDays(1)
+        }
     }
     return out.sortedWith(compareBy({ it.date }, { if (it.time >= 0) it.time else 9999 }))
 }
 
+/**
+ * A tidy plain-text list for pasting into a chat (with Claude): exams with course, date and
+ * time; deadlines; High priority tasks, between `from` and `to`.
+ */
+fun exportText(ctx: android.content.Context, from: LocalDate, to: LocalDate): String {
+    val items = upcomingItems(ctx, from, to)
+    fun line(u: Upcoming) = "- " + shortDay(u.date) + (if (u.date.year != from.year) " " + u.date.year else "") +
+        (if (u.time >= 0) " " + fmtTime(u.time) else "") + "  " + u.title
+    val sb = StringBuilder()
+    sb.append("Summit: exams and important tasks, ").append(shortDay(from)).append(" – ").append(shortDay(to)).append(" ").append(to.year).append("\n")
+    val exams = items.filter { it.kind == "exam" }
+    sb.append("\nEXAMS\n")
+    if (exams.isEmpty()) sb.append("- none\n")
+    for (u in exams) sb.append(line(u)).append("  (").append(Courses.countdown(u.date, from)).append(")\n")
+    val deadlines = items.filter { it.kind == "deadline" || it.kind == "homework" }
+    sb.append("\nDEADLINES\n")
+    if (deadlines.isEmpty()) sb.append("- none\n")
+    for (u in deadlines) sb.append(line(u)).append("  (").append(u.sub.replace("  ·  ", ", ")).append(")\n")
+    val high = items.filter { it.kind == "high" }
+    sb.append("\nHIGH PRIORITY TASKS\n")
+    if (high.isEmpty()) sb.append("- none\n")
+    for (u in high) sb.append(line(u)).append("\n")
+    return sb.toString().trim()
+}
+
+/** "Copy" and "Share" for the exported list. */
+fun Activity.exportButtons(into: LinearLayout, from: LocalDate, to: LocalDate) {
+    val row = FlowLayout(this)
+    row.setPadding(0, dp(10), 0, 0)
+    val copy = chip("Copy list", false)
+    copy.setOnClickListener {
+        getSystemService(android.content.ClipboardManager::class.java)
+            ?.setPrimaryClip(android.content.ClipData.newPlainText("Summit exams and tasks", exportText(this, from, to)))
+        android.widget.Toast.makeText(this, "Copied: exams, deadlines and High tasks. Paste it in your chat.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    row.addView(copy)
+    val share = chip("Share…", false)
+    share.setOnClickListener {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, exportText(this, from, to))
+        startActivity(Intent.createChooser(send, "Share the list"))
+    }
+    row.addView(share)
+    into.addView(row)
+}
+
 /** The Upcoming page under the calendar header: grouped by week. */
-fun Activity.renderUpcoming(list: LinearLayout, today: LocalDate) {
-    val items = upcomingItems(this, today)
+fun Activity.renderUpcoming(list: LinearLayout, today: LocalDate, rerender: () -> Unit) {
+    // "Exams & deadlines" or "Everything" (remembered).
+    val p = prefs(this)
+    val everything = p.getBoolean("upcomingAll", false)
+    val sw = FlowLayout(this)
+    for ((label, v) in listOf("Exams & deadlines" to false, "Everything" to true)) {
+        val c = chip(label, everything == v)
+        c.setOnClickListener {
+            p.edit().putBoolean("upcomingAll", v).apply()
+            rerender()
+        }
+        sw.addView(c)
+    }
+    list.addView(sw)
+    exportButtons(list, today, today.plusDays(27))
+    val items = upcomingItems(this, today, today.plusDays(27), everything)
     if (items.isEmpty()) {
         val none = TextView(this)
         none.text = "Nothing coming up in the next 4 weeks: no exams, assignments, homework or High tasks."
@@ -514,9 +599,112 @@ fun Activity.renderUpcoming(list: LinearLayout, today: LocalDate) {
         sub.setTextColor(u.color)
         words.addView(sub)
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.setOnClickListener { u.open(this) }
+        u.open?.let { go -> row.setOnClickListener { go(this) } }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(6)
         list.addView(row, lp)
+    }
+}
+
+// ---------- Exams: every exam recorded ----------
+
+/** All exams, grouped by month: upcoming first (with countdown colours), past ones greyed at the bottom. */
+fun Activity.renderExams(list: LinearLayout, today: LocalDate) {
+    val buttons = FlowLayout(this)
+    val add = chip("+ Add exam", true)
+    add.setOnClickListener {
+        val courses = Courses.active()
+        if (courses.isEmpty()) {
+            android.widget.Toast.makeText(this, "Add a course first (cap icon on Today).", android.widget.Toast.LENGTH_LONG).show()
+            return@setOnClickListener
+        }
+        AlertDialog.Builder(this).setTitle("Exam for which course?").setItems(courses.map { it.code }.toTypedArray()) { _, i ->
+            startActivity(Intent(this, CoursesActivity::class.java).putExtra("addExamFor", courses[i].id))
+        }.show()
+    }
+    buttons.addView(add)
+    list.addView(buttons)
+    val all = Courses.active().flatMap { c -> c.exams.map { Pair(c, it) } }
+    val coming = all.filter { !it.second.date.isBefore(today) }
+        .sortedWith(compareBy({ it.second.date }, { if (it.second.time >= 0) it.second.time else 9999 }))
+    val past = all.filter { it.second.date.isBefore(today) }.sortedByDescending { it.second.date }
+    exportButtons(list, today, coming.maxOfOrNull { it.second.date } ?: today.plusDays(27))
+    if (all.isEmpty()) {
+        val none = TextView(this)
+        none.text = "No exams recorded yet. Tap \"+ Add exam\", or add them on the Courses screen (cap icon on Today)."
+        none.textSize = 15f
+        none.setTextColor(getColor(R.color.text_dim))
+        none.setPadding(0, dp(20), 0, dp(10))
+        list.addView(none)
+        return
+    }
+    fun heading(text: String) {
+        val h = TextView(this)
+        h.text = text.uppercase()
+        h.textSize = 11f
+        h.letterSpacing = 0.14f
+        h.setTextColor(getColor(R.color.text_dim))
+        h.setPadding(0, dp(22), 0, dp(6))
+        list.addView(h)
+    }
+    fun row(c: Course, e: Exam, isPast: Boolean) {
+        val color = examColor(this, c, e.date, today)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = rippled(rounded(getColor(R.color.surface), dp(14)), getColor(R.color.text_primary))
+        row.setPadding(dp(12), dp(10), dp(14), dp(10))
+        if (isPast) row.alpha = 0.5f
+        val day = LinearLayout(this)
+        day.orientation = LinearLayout.VERTICAL
+        day.gravity = Gravity.CENTER_HORIZONTAL
+        val dn = TextView(this)
+        dn.text = shortDay(e.date).substringBefore(' ')
+        dn.textSize = 11f
+        dn.setTextColor(getColor(R.color.text_secondary))
+        day.addView(dn)
+        val dd = TextView(this)
+        dd.text = e.date.dayOfMonth.toString()
+        dd.textSize = 18f
+        dd.setTextColor(getColor(R.color.text_primary))
+        day.addView(dd)
+        row.addView(day, LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val bar = View(this)
+        bar.background = rounded(Look.tone(c.color), dp(2))
+        val bl = LinearLayout.LayoutParams(dp(4), dp(34))
+        bl.marginStart = dp(8)
+        bl.marginEnd = dp(12)
+        row.addView(bar, bl)
+        val words = LinearLayout(this)
+        words.orientation = LinearLayout.VERTICAL
+        val t = TextView(this)
+        t.text = c.code + "  ·  " + e.title.ifBlank { "Exam" }
+        t.textSize = 15.5f
+        t.setTextColor(getColor(R.color.text_primary))
+        words.addView(t)
+        val sub = TextView(this)
+        sub.text = shortDay(e.date) + (if (e.time >= 0) "  ·  " + fmtTime(e.time) else "") + "  ·  " +
+            (if (isPast) "done" else Courses.countdown(e.date, today))
+        sub.textSize = 13f
+        sub.setTextColor(color)
+        words.addView(sub)
+        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.setOnClickListener { startActivity(Intent(this, CoursesActivity::class.java)) }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(6)
+        list.addView(row, lp)
+    }
+    var month: java.time.YearMonth? = null
+    for ((c, e) in coming) {
+        val m = java.time.YearMonth.from(e.date)
+        if (m != month) {
+            month = m
+            heading(monthYear(e.date))
+        }
+        row(c, e, false)
+    }
+    if (past.isNotEmpty()) {
+        heading("Past exams")
+        for ((c, e) in past) row(c, e, true)
     }
 }
