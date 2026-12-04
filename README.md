@@ -87,7 +87,7 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   it, a flame to link that habit, + to add a task.
 - **Notes widget** ("Summit: notes"): notes pinned to today first, then your latest notes. Tap
   a note to open it, the header to open the Notes tab, + to write a new note.
-- **Widget theme**: Settings → Widgets → Widget theme: Same as app, Dark, Grey or Light, for all
+- **Widget theme**: Settings → Widgets → Widget theme: Same as app, Dark, Grey, Light, Sand or Night-light, for all
   widgets (e.g. the app light, the widgets dark).
 - **Theme**: Settings → Theme: Dark (default), Grey (a softer charcoal), Light, Sand (a darker,
   warmer beige) or Night-light (Sand by day, warmer Amber in the evening; times in Settings,
