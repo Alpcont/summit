@@ -15,6 +15,15 @@ fun appVersion(ctx: Context): String = try {
 
 /** Every Summit version and what changed in it, newest first. */
 val CHANGELOG: List<Pair<String, List<String>>> = listOf(
+    "6.0" to listOf(
+        "Habit stacks (Chains → Stacks): steps in order, an anchor (\"After X, I will Y\") and weekdays; their tasks appear by themselves",
+        "Next up on Today and Run mode: one step at a time, full screen, with Done, Skip, 2′ version and Open app",
+        "Two-minute version, never miss twice tags, evening prep and weak-link stats for each stack",
+        "Weekly themes per weekday (e.g. Saturday \"📚 Library day\"), optionally with a template",
+        "Today's Peak (⛰): hold menu, task form or !peak; on top of Today and the widgets",
+        "Day hours (Settings → Planning), the Planned · Free bar, 📌 Fixed time and Reflow my day",
+        "Now/Next notification: what runs now with a countdown and what comes next (Settings → Notifications)"
+    ),
     "5.4" to listOf(
         "Tick boxes moved 12dp to the right, into the content column (the box itself is as before 5.3)",
         "Sand theme: a darker, warmer beige that is easier on the eyes than Light",

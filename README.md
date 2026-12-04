@@ -52,10 +52,43 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   understands "every 2 days", "every 2 weeks", "monthly", "every month on the 15th",
   "last friday of the month".
 - **Day menu** (⋮ on Today, ⋮ in the Calendar for the selected day): **Auto-fill** (untimed open
-  tasks go into the free time between 09:00 and 22:00, never over an event or task; High
+  tasks go into the free time of your day hours, 09:00–22:00 unless changed in Settings → Planning; the day's Peak first; never over an event or task; High
   priority and tasks for a course with an exam within 7 days first; no duration = 30 min; a
   preview first, then Undo), **Sort automatically** (also in a task's hold menu), **Apply a
-  routine**, **Save this day as a routine**. Today also shows an "Auto-fill my day" chip.
+  routine**, **Save this day as a routine**, **Reflow my day** (today). Today also shows an "Auto-fill my day" chip.
+- **Habit stacks** (Chains → Stacks, or Settings → Routines & stacks): a routine whose steps run in
+  order ("After waking up, I will weigh myself"). Each step can link a habit, have a pinned time, a
+  two-minute version and an app to open. An anchor (a time, or after a habit or task) and weekdays:
+  on those days the steps appear as tasks by themselves, once per date (deleting one does not bring
+  it back; both devices make the same tasks). Without weekdays, apply it by hand. Stack cards show
+  the chain, progress (3/6), **Run**, **Edit** and **Stats** (the weakest step over 30 days).
+- **Next up**: on Today, under the focus card, the next step of a running stack: tick, Start, Open.
+  Ticking a step from a widget or notification tells you the next one (Settings → Stacks, per device).
+- **Run mode**: full screen, one step at a time, with a countdown (or "Tick when done"), Done, Skip,
+  2′ version and Open app; "Next: …" between steps. Focus rules (Do Not Disturb, app blocking) only
+  if switched on for that stack. Minutes count as focus time.
+- **Two-minute version**: hold a task → "2-minute version" (or in Run mode). It counts as done and
+  links the habit, marked "2′". **Never miss twice**: a step missed yesterday is tagged orange; two
+  misses in a row turn the stack card red. The evening planning lists each stack's prep for
+  tomorrow ("Add as tasks for tonight").
+- **Weekly themes** (Settings → Weekly themes): a name, emoji and colour per weekday, optionally with
+  a routine or stack as template (its tasks appear once per date). Shows as a chip on Today, in the
+  Calendar and in the evening planning ("Tomorrow: 📚 Library day"). Tap the chip to change the theme
+  for that one date.
+- **Today's Peak** (⛰): the one task that matters most. Hold a task → "Make this today's Peak", the ⛰
+  chip in the task form, or `!peak` in quick-add. It sits on top of Today, first on both widgets, with
+  a 🚩 in the Day view; the evening planning asks "What's tomorrow's Peak?". Ticking it shows a
+  flag-up moment.
+- **Planned · Free**: a bar on Today, Calendar → Day and the evening planning: planned minutes of open
+  tasks (no duration = 30) against free time (your day hours minus phone calendar events; today from
+  now). Orange above 90 %, red when over: tap it to move Low and Medium tasks to Tomorrow or Someday.
+- **Reflow my day**: when you run late ("Reflow my day" chip on Today, the day menu, or the Now/Next
+  notification), open timed tasks that have not started move to start from now, in the same order and
+  length, jumping over fixed items (📌 Fixed time in the task form, exams, calendar events). What no
+  longer fits: Tomorrow, Someday or leave without a time. Preview first, then Undo.
+- **Now/Next notification**: silent, while a timed task runs or starts within 2 hours: "Now: … · ends
+  15:30" with a countdown and "Next: Gym at 16:00"; Tick, Start focus, Reflow when late. During focus
+  only the focus notification shows, with the "Next:" line. Settings → Notifications (per device).
 - **Routines**: saved sets of tasks (time, duration, category, priority, subtasks, reminders).
   Apply to any day from the day menu or the evening planning; manage them in Settings → Routines.
 - **Upcoming** (Calendar → Upcoming): the next 4 weeks by week. "Exams & deadlines": exams (with
@@ -175,7 +208,8 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   `com.alp.summit`, Google sign-in enabled, Firestore created). Once the file is in the repo,
   the next build has sync: Settings → Sign in with Google, on both devices.
 - What syncs: tasks, categories, focus time and sessions, habits, notes (with photos), courses
-  (with exams) and assignments. Theme, reminder times, the focus goal and breaks, Do Not Disturb
+  (with exams), assignments, routines and habit stacks, weekly themes and each day's Peak and theme.
+  Day hours, the Now/Next and Next step notifications and the evening prep ticks stay on each device. Theme, reminder times, the focus goal and breaks, Do Not Disturb
   and the allowed apps stay on each device.
 - How sync decides: each task (habit, note, …) is compared separately; if both devices changed
   the same one, the later change wins. Deleting it on one device deletes it on the other.
@@ -183,6 +217,10 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
   in the Firebase console (Firestore → Rules).
 
 ## Plan
+10. **Done (6.0)**: habit stacks (steps, anchor, weekdays, Next up, Run mode, two-minute version,
+   never miss twice, evening prep, weak-link stats), weekly themes, Today's Peak, day hours with the
+   Planned · Free bar, fixed times, Reflow my day, Now/Next notification.
+11. **Next (phase 2)**: altitude levels, "where my hours went", brain-dump inbox.
 1. **Done**: tasks, calendar, morning review, reminders, categories.
 2. **Done**: home-screen widget, streaks and stats, focus timer, smart quick-add, evening planning.
 3. **Done**: phone calendar events next to tasks; sync between phone and tablet (switched on
@@ -202,6 +240,7 @@ https://github.com/Alpcont/summit/releases/latest/download/Summit.apk
    with exam countdown and study blocks, assignment breakdown, class reviews, Sunday review.
 
 ## Ideas for later
+- Phase 2 of 6.0: altitude levels, "where my hours went", a brain-dump inbox.
 - A "day starts at" hour, so tasks finished after midnight still count for the day before.
 - Backup to a file and restore.
 - Light theme.
