@@ -1304,6 +1304,12 @@ class MainActivity : Activity() {
         if (t.spent > 0) part(fmtDuration(t.spent) + " focused")
         if (t.priority == 1) part("Low")
         if (t.notes.isNotBlank()) part("Note")
+        // Habit stacks: done as the two-minute version, and "never miss twice".
+        if (t.mini && done) part("2′", getColor(R.color.accent))
+        if (t.stackId.isNotEmpty() && !done) {
+            val miss = Stacks.missRun(t)
+            if (miss > 0) part("Don't miss twice", getColor(R.color.accent))
+        }
         meta.text = sb
         meta.visibility = if (sb.isEmpty()) View.GONE else View.VISIBLE
         val alpha = if (done) 0.45f else 1f
@@ -1349,6 +1355,8 @@ class MainActivity : Activity() {
         val m = PopupMenu(this, r.inner, Gravity.END)
         m.menu.add(0, 1, 0, "Edit")
         if (!t.isDone(d)) m.menu.add(0, 8, 0, "Start focus timer")
+        val step = Stacks.stepOf(t)
+        if (!t.isDone(d) && step != null && step.twoMin.isNotBlank()) m.menu.add(0, 10, 0, "Did the 2-minute version (" + step.twoMin + ")")
         if (d != null && Planner.hasOwnOrder(d)) m.menu.add(0, 9, 0, "Sort automatically")
         if (t.repeating && d != null) {
             m.menu.add(0, 5, 0, "Skip this day")
@@ -1376,6 +1384,10 @@ class MainActivity : Activity() {
                     Intent(this, FocusActivity::class.java).putExtra("id", t.id).putExtra("date", d?.toString() ?: "")
                 )
                 9 -> if (d != null) sortDay(d)
+                10 -> {
+                    Stacks.doMini(this, t, d)
+                    setDone(t, d ?: today, true)
+                }
             }
             true
         }

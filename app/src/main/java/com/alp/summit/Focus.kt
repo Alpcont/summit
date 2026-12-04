@@ -80,12 +80,23 @@ object Focus {
 
     fun breakEnd(ctx: Context): Long = p(ctx).getLong("f_breakEnd", 0L)
 
+    /** The habit stack a Run goes through ("" = an ordinary session). */
+    fun runId(ctx: Context): String = if (active(ctx)) p(ctx).getString("f_run", "") ?: "" else ""
+    fun runMode(ctx: Context): Boolean = runId(ctx).isNotEmpty()
+
+    /** Time on the current task (a Run or "Start my day" moves through several). */
+    fun partMs(ctx: Context, now: Long = System.currentTimeMillis()): Long =
+        maxOf(0L, focusMs(ctx, now) - p(ctx).getLong("f_partDone", 0L))
+
+    /** In a Run, the step's own countdown: its duration (0 = "tick when done"). */
+    fun stepMinutes(ctx: Context): Int = if (runMode(ctx)) maxOf(0, task(ctx)?.duration ?: 0) else 0
+
     /** Whole focus minutes not yet written onto the task (for the Day view's live numbers). */
     fun unloggedMinutes(ctx: Context): Int =
         if (!active(ctx)) 0 else maxOf(0, (focusMs(ctx) / 60_000L).toInt() - p(ctx).getInt("f_logged", 0))
 
     /** Apps are blocked while a session runs, also when paused, but not during a break. */
-    fun blockingNow(ctx: Context): Boolean = active(ctx) && !onBreak(ctx)
+    fun blockingNow(ctx: Context): Boolean = active(ctx) && !onBreak(ctx) && p(ctx).getBoolean("f_rules", true)
 
     fun goal(ctx: Context): Int = p(ctx).getInt("focusGoal", 180)
     fun breakEvery(ctx: Context): Int = if (p(ctx).getBoolean("breaksOn", true)) p(ctx).getInt("breakEvery", 50) else 0
@@ -98,7 +109,9 @@ object Focus {
     /** "24:13" left (countdown), "1:02:40" done (open-ended), or the break's time left. */
     fun clock(ctx: Context): String {
         val now = System.currentTimeMillis()
+        val step = stepMinutes(ctx)
         val ms = when {
+            runMode(ctx) -> if (step > 0) maxOf(0L, step * 60_000L - partMs(ctx, now)) else partMs(ctx, now)
             onBreak(ctx) -> maxOf(0L, breakEnd(ctx) - now)
             target(ctx) > 0 -> maxOf(0L, target(ctx) * 60_000L - focusMs(ctx, now))
             else -> focusMs(ctx, now)
@@ -111,7 +124,9 @@ object Focus {
     /** 0..1 of the countdown or of the break (open-ended: of the next 60 minutes). */
     fun fraction(ctx: Context): Float {
         val now = System.currentTimeMillis()
+        val step = stepMinutes(ctx)
         return when {
+            runMode(ctx) -> if (step > 0) partMs(ctx, now).toFloat() / (step * 60_000L) else (partMs(ctx, now) % 3_600_000L) / 3_600_000f
             onBreak(ctx) -> 1f - (breakEnd(ctx) - now).toFloat() / maxOf(1, breakLen(ctx) * 60_000)
             target(ctx) > 0 -> focusMs(ctx, now).toFloat() / (target(ctx) * 60_000L)
             else -> (focusMs(ctx, now) % 3_600_000L) / 3_600_000f
@@ -120,8 +135,11 @@ object Focus {
 
     // ---------- Starting, pausing, stopping ----------
 
-    /** Starts a session (a running one ends first). `minutes` 0 = until stopped; `dayMode` moves on to the next task. */
-    fun start(ctx: Context, t: Task?, d: LocalDate, minutes: Int, dayMode: Boolean) {
+    /**
+     * Starts a session (a running one ends first). `minutes` 0 = until stopped; `dayMode` moves on to the next task.
+     * `run` = a habit stack's id: the session goes through its steps (Run mode); `rules` = app blocking and Do Not Disturb.
+     */
+    fun start(ctx: Context, t: Task?, d: LocalDate, minutes: Int, dayMode: Boolean, run: String = "", rules: Boolean = true) {
         Store.load(ctx)
         if (active(ctx)) stop(ctx, ask = false)
         val now = System.currentTimeMillis()
@@ -133,6 +151,7 @@ object Focus {
             .putInt("f_phase", 0).putLong("f_breakEnd", 0L).putBoolean("f_paused", false).putBoolean("f_day", dayMode)
             .putInt("f_blocked", 0).putInt("f_logged", 0).putLong("f_start", now)
             .putLong("f_partDone", 0L).putLong("f_partStart", now).putString("f_runIds", "")
+            .putString("f_run", run).putBoolean("f_rules", rules).putBoolean("f_alerted", false)
             .commit()
         dndOn(ctx)
         service(ctx, ACTION_REFRESH)
@@ -184,14 +203,40 @@ object Focus {
         closeSegment(ctx, now)
         finishPart(ctx, now)
         val day = d ?: date(ctx)
-        val next = if (dayMode(ctx)) Store.queue(day).firstOrNull { it.id != t.id && !it.isDone(day) } else null
+        val next = when {
+            runMode(ctx) -> Stacks.nextStep(t)
+            dayMode(ctx) -> Store.queue(day).firstOrNull { it.id != t.id && !it.isDone(day) }
+            else -> null
+        }
         if (next == null) {
             stop(ctx)
             return
         }
+        moveOn(ctx, next, now, wasRunning)
+    }
+
+    /** The session continues on `next` (a new part: its own minutes and record). */
+    private fun moveOn(ctx: Context, next: Task, now: Long, wasRunning: Boolean) {
         p(ctx).edit().putString("f_task", next.id).putLong("f_partDone", p(ctx).getLong("f_done", 0L))
-            .putLong("f_partStart", now).putLong("f_seg", if (wasRunning) now else 0L).commit()
+            .putLong("f_partStart", now).putLong("f_seg", if (wasRunning) now else 0L).putBoolean("f_alerted", false).commit()
         changed(ctx)
+    }
+
+    /** Run mode: on to the next step without ticking this one. Returns the next step (null = the Run ended). */
+    fun skipStep(ctx: Context): Task? {
+        if (!runMode(ctx)) return null
+        val t = task(ctx) ?: return null
+        val now = System.currentTimeMillis()
+        val wasRunning = p(ctx).getLong("f_seg", 0L) > 0L
+        val next = Stacks.nextStep(t)
+        closeSegment(ctx, now)
+        finishPart(ctx, now)
+        if (next == null) {
+            stop(ctx)
+            return null
+        }
+        moveOn(ctx, next, now, wasRunning)
+        return next
     }
 
     /** Someone tried to open a blocked app. */
@@ -261,6 +306,16 @@ object Focus {
             return tick(ctx)
         }
         if (paused(ctx) || q.getLong("f_seg", 0L) == 0L) return null
+        if (runMode(ctx)) {
+            // A step with a duration: one buzz when its time is up; the Run waits for Done or Skip.
+            val step = stepMinutes(ctx) * 60_000L
+            if (step <= 0L || q.getBoolean("f_alerted", false)) return null
+            val part = partMs(ctx, now)
+            if (part < step) return now + (step - part)
+            q.edit().putBoolean("f_alerted", true).commit()
+            alert(ctx, "Time's up: " + (task(ctx)?.title ?: "this step"), "Tick it when done, or skip to the next step.")
+            return null
+        }
         val targetMs = target(ctx) * 60_000L
         val fm = focusMs(ctx, now)
         if (targetMs > 0 && fm >= targetMs) {
@@ -311,7 +366,7 @@ object Focus {
         ctx.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
     private fun dndOn(ctx: Context) {
-        if (!p(ctx).getBoolean("focusDnd", true) || !dndAllowed(ctx)) return
+        if (!p(ctx).getBoolean("focusDnd", true) || !p(ctx).getBoolean("f_rules", true) || !dndAllowed(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         try {
             p(ctx).edit().putInt("f_dndPrev", nm.currentInterruptionFilter).commit()
@@ -372,6 +427,19 @@ object Focus {
                     .setContentText("Focus continues on " + title)
                     .setUsesChronometer(true).setChronometerCountDown(true).setWhen(breakEnd(ctx))
                     .addAction(action(ctx, 31, ACTION_SKIP_BREAK, "Skip break"))
+            }
+            runMode(ctx) && !paused(ctx) -> {
+                val t = task(ctx)
+                val r = Store.routines.get(runId(ctx))
+                val all = if (r != null && t != null) Stacks.tasksOf(r, date(ctx)) else emptyList()
+                val step = stepMinutes(ctx)
+                b.setContentTitle(title).setContentText(
+                    (r?.name ?: "Stack") + (if (all.isNotEmpty() && t != null) "  ·  step ${all.indexOf(t) + 1} of ${all.size}" else "") +
+                        (if (step > 0) "" else "  ·  tick when done")
+                ).setUsesChronometer(true)
+                if (step > 0) b.setChronometerCountDown(true).setWhen(now + (step * 60_000L - partMs(ctx, now)))
+                else b.setWhen(now - partMs(ctx, now))
+                b.addAction(action(ctx, 33, ACTION_PAUSE, "Pause"))
             }
             paused(ctx) -> {
                 b.setContentTitle("Paused: $title")

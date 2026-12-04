@@ -191,6 +191,77 @@ object Stacks {
         }
     }
 
+    // ---------- Run mode, the two-minute version, weak links ----------
+
+    /**
+     * Runs a stack with the focus engine, one step at a time. A stack with no tasks today gets
+     * them first (as if applied by hand).
+     */
+    fun run(a: Activity, r: Routine) {
+        val today = LocalDate.now()
+        if (tasksOf(r, today).isEmpty()) {
+            if (r.items.isEmpty()) return
+            r.apply(today)
+            Store.save()
+            Reminders.schedule(a)
+        }
+        val first = tasksOf(r, today).firstOrNull { !it.isDone(it.date) }
+        if (first == null) {
+            android.widget.Toast.makeText(a, "Every step of " + r.name + " is done today.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        a.beginFocus(first, today, 0, true, r.id, r.focusRules) {
+            a.startActivity(Intent(a, FocusActivity::class.java).putExtra("runStart", true))
+        }
+    }
+
+    /** "Did the 2-minute version": ticked, marked Mini (2′), and its habit linked like any tick. */
+    fun doMini(ctx: Context, t: Task, d: LocalDate?) {
+        t.mini = true
+        Store.setDone(t, d, true)
+    }
+
+    /** Per step over its last 30 planned days before today: (step, days planned, days done, of those Mini). */
+    class StepStat(val item: RoutineItem, val planned: Int, val done: Int, val mini: Int)
+
+    fun stats(r: Routine, today: LocalDate): List<StepStat> = r.items.map { item ->
+        val past = Store.tasks.filter { it.stackId == r.id && it.stepId == item.id && it.stackDate < today.toString() }
+            .sortedByDescending { it.stackDate }.distinctBy { it.stackDate }.take(30)
+        val done = past.filter { it.isDone(it.date) }
+        StepStat(item, past.size, done.size, done.count { it.mini })
+    }
+
+    fun showStats(a: Activity, r: Routine) {
+        val list = stats(r, LocalDate.now())
+        val box = LinearLayout(a)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(a.dp(24), a.dp(8), a.dp(24), 0)
+        val weak = list.filter { it.planned >= 3 }.minByOrNull { it.done.toFloat() / it.planned }
+            ?.takeIf { it.done < it.planned }
+        if (list.all { it.planned == 0 }) {
+            box.addView(a.mtext("No planned days yet. Stats show up after the stack has run for a day.", 14f, 500, a.getColor(R.color.text_secondary)))
+        }
+        if (weak != null) {
+            val s = a.mtext(weak.item.title + " is your weak link: done ${weak.done} of ${weak.planned} days.", 15f, 700, a.getColor(R.color.danger))
+            s.setPadding(0, 0, 0, a.dp(10))
+            box.addView(s)
+        }
+        for (st in list) {
+            val line = a.mtext(st.item.title, 15f, 700, a.getColor(if (st === weak) R.color.danger else R.color.text_primary))
+            line.setPadding(0, a.dp(8), 0, 0)
+            box.addView(line)
+            val pct = if (st.planned == 0) 0 else st.done * 100 / st.planned
+            val miniPct = if (st.done == 0) 0 else st.mini * 100 / st.done
+            box.addView(a.mtext(
+                if (st.planned == 0) "No planned days yet"
+                else "$pct% done  ·  ${st.done} of ${plural(st.planned, "day")}" + (if (st.mini > 0) "  ·  $miniPct% of that as 2′" else ""),
+                13f, 500, a.getColor(R.color.text_secondary)))
+        }
+        AlertDialog.Builder(a).setTitle(r.name + "  ·  last 30 planned days")
+            .setView(android.widget.ScrollView(a).also { it.addView(box) })
+            .setPositiveButton("Close", null).show()
+    }
+
     // ---------- "Next step" notification ----------
 
     /** A step was ticked outside the app (widget or notification): say what comes next. */
@@ -357,9 +428,17 @@ private fun Activity.stackCard(r: Routine, today: LocalDate, rerender: () -> Uni
 
     val buttons = FlowLayout(this)
     buttons.setPadding(0, dp(8), 0, 0)
+    if (r.items.isNotEmpty()) {
+        val run = chip("▶  Run", true)
+        run.setOnClickListener { Stacks.run(this, r) }
+        buttons.addView(run)
+    }
     val edit = chip("Edit", false)
     edit.setOnClickListener { startActivity(Intent(this, RoutineActivity::class.java).putExtra("id", r.id).putExtra("stack", true)) }
     buttons.addView(edit)
+    val stats = chip("Stats", false)
+    stats.setOnClickListener { Stacks.showStats(this, r) }
+    buttons.addView(stats)
     card.addView(buttons)
     return card
 }
@@ -401,19 +480,24 @@ fun Activity.nextUpCards(today: LocalDate, onTick: (Task) -> Unit): List<View> {
         val miss = Stacks.missRun(now)
         if (miss > 0) words.addView(mtext("Don't miss twice", 11.5f, 800, getColor(R.color.accent)))
         card.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val start = chip("Start", false)
-        start.setOnClickListener {
+        // Run (the whole stack), Start (focus on this step), Open (the step's app).
+        val acts = FlowLayout(this)
+        acts.setPadding(0, dp(6), 0, 0)
+        words.addView(acts)
+        fun small(label: String, on: Boolean, act: () -> Unit) {
+            val c = chip(label, on)
+            c.textSize = 13f
+            c.setPadding(dp(12), dp(5), dp(12), dp(5))
+            c.setOnClickListener { act() }
+            acts.addView(c)
+        }
+        small("▶ Run", true) { Stacks.run(this, r) }
+        small("Start", false) {
             val len = if (now.duration > 0) now.duration else prefs(this).getInt("focusLen", 50)
             beginFocus(now, today, len, false) { startActivity(Intent(this, FocusActivity::class.java)) }
         }
-        card.addView(start)
         val item = Stacks.stepOf(now)
-        if (Stacks.appIntent(this, item) != null) {
-            val open = chip("Open", true)
-            open.setOnClickListener { Stacks.openApp(this, item) }
-            card.addView(open, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { marginStart = dp(6) })
-        }
+        if (Stacks.appIntent(this, item) != null) small("Open " + (item?.appName ?: ""), false) { Stacks.openApp(this, item) }
         box.setOnClickListener {
             box.setChecked(true, true)
             card.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)

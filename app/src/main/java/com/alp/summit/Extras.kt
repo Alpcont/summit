@@ -439,6 +439,9 @@ class PlanActivity : SheetActivity() {
         if (planned.isEmpty()) text(lists, "Nothing planned yet.", 15f, R.color.text_dim)
         for (t in planned) line(t, null) {}
 
+        // Habit stacks that run tomorrow, with what to prepare tonight.
+        prepSection()
+
         // Notes pinned to tomorrow.
         val pinned = Store.notes.items.filter { !it.developer && it.pin == tomorrow }
         if (pinned.isNotEmpty()) {
@@ -510,6 +513,65 @@ class PlanActivity : SheetActivity() {
                 Store.move(t, tomorrow)
                 changed()
             }
+        }
+    }
+
+    /** Tomorrow's stacks and their prep items, tickable (on this device), plus "Add as tasks for tonight". */
+    private fun prepSection() {
+        val stacks = Stacks.wanted(tomorrow)
+        if (stacks.isEmpty()) return
+        label(lists, "Tomorrow's stacks")
+        val p = prefs(this)
+        val key = tomorrow.toString() + "|"
+        val ticked = HashSet((p.getStringSet("prepDone", emptySet()) ?: emptySet()).filter { it.startsWith(key) })
+        for (r in stacks) {
+            val a = Stacks.anchorText(r)
+            text(lists, r.name + "  ·  " + plural(r.items.size, "step") + (if (a.isNotEmpty()) "  ·  " + a.replaceFirstChar { it.lowercase() } else ""),
+                16f, R.color.text_primary, 6)
+            for (item in r.prep) {
+                val id = key + r.id + "|" + item
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                val box = BoxView(this)
+                box.color = getColor(R.color.accent)
+                box.setChecked(id in ticked, false)
+                row.addView(box, LinearLayout.LayoutParams(dp(40), dp(40)))
+                val tv = TitleView(this)
+                tv.text = item
+                tv.textSize = 15f
+                tv.normalColor = getColor(R.color.text_primary)
+                tv.struckColor = getColor(R.color.text_dim)
+                tv.setStruck(id in ticked, false)
+                row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.setOnClickListener {
+                    val on = id !in ticked
+                    if (on) ticked.add(id) else ticked.remove(id)
+                    p.edit().putStringSet("prepDone", HashSet(ticked)).apply()
+                    box.setChecked(on, true)
+                    tv.setStruck(on, true)
+                }
+                box.setOnClickListener { row.performClick() }
+                lists.addView(row)
+            }
+        }
+        if (stacks.any { it.prep.isNotEmpty() }) {
+            val add = chip("Add as tasks for tonight", true)
+            add.setOnClickListener {
+                val items = stacks.flatMap { r -> r.prep.filter { (key + r.id + "|" + it) !in ticked } }.distinct()
+                if (items.isEmpty()) return@setOnClickListener
+                for (s in items) {
+                    val t = Task()
+                    t.title = s
+                    t.date = today
+                    Store.tasks.add(t)
+                }
+                changed()
+                android.widget.Toast.makeText(this, plural(items.size, "task") + " added for tonight", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(8)
+            lists.addView(add, lp)
         }
     }
 

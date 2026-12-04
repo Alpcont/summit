@@ -34,11 +34,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Starts a session; before the first one, asks once for Do Not Disturb and app blocking. */
-fun Activity.beginFocus(t: Task?, d: LocalDate, minutes: Int, dayMode: Boolean, after: () -> Unit = {}) {
+fun Activity.beginFocus(
+    t: Task?, d: LocalDate, minutes: Int, dayMode: Boolean, run: String = "", rules: Boolean = true, after: () -> Unit = {}
+) {
     val go = {
-        Focus.start(this, t, d, minutes, dayMode)
+        Focus.start(this, t, d, minutes, dayMode, run, rules)
         after()
     }
+    if (!rules) return go()
     Focus.askDndOnce(this) {
         if (!Blocking.enabled(this) && !prefs(this).getBoolean("askedBlocking", false)) Blocking.guide(this) { go() } else go()
     }
@@ -272,6 +275,7 @@ class FocusActivity : Activity() {
     private var ring: RingView? = null
     private var shown = ""
     private var startLen = 50
+    private var transition: String? = null     // Run mode: "Next: …" for a second between steps
     private val listener: () -> Unit = { handler.post { render() } }
     private val tick = object : Runnable {
         override fun run() {
@@ -304,6 +308,21 @@ class FocusActivity : Activity() {
         fitSystem(root)
         startLen = prefs(this).getInt("focusLen", 50)
         intent.getStringExtra("id")?.let { FocusPick.taskId = it }
+        // A Run just started: show its first step for a moment, then open the step's app (if it has one).
+        if (intent.getBooleanExtra("runStart", false) && savedInstanceState == null) {
+            Focus.task(this)?.let { between("Now: " + it.title) }
+        }
+    }
+
+    /** One second of "Next: …" between steps; then the new step's app opens, if it has one. */
+    private fun between(text: String) {
+        transition = text
+        render()
+        handler.postDelayed({
+            transition = null
+            render()
+            if (Focus.runMode(this)) Focus.task(this)?.let { Stacks.openApp(this, Stacks.stepOf(it)) }
+        }, 1000)
     }
 
     override fun onResume() {
@@ -335,6 +354,17 @@ class FocusActivity : Activity() {
     private fun render() {
         shown = state()
         root.removeAllViews()
+        ring = null
+        transition?.let {
+            val big = mtext(it, 30f, 800, 0xFFF2F3F5.toInt())
+            big.gravity = Gravity.CENTER
+            big.setPadding(dp(32), 0, dp(32), 0)
+            root.addView(big, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            big.alpha = 0f
+            big.translationX = dp(40).toFloat()
+            big.animate().alpha(1f).translationX(0f).setDuration(260).start()
+            return
+        }
         val wide = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
         val scroll = ScrollView(this)
         scroll.isFillViewport = true
@@ -363,6 +393,8 @@ class FocusActivity : Activity() {
         r.label = if (active) Focus.clock(this) else "${if (startLen == 0) "∞" else "$startLen:00"}"
         r.sub = when {
             !active -> if (startLen == 0) "until you stop" else "minutes of focus"
+            Focus.runMode(this) && Focus.paused(this) -> "paused"
+            Focus.runMode(this) -> if (Focus.stepMinutes(this) > 0) "left" else "tick when done"
             Focus.onBreak(this) -> "break"
             Focus.paused(this) -> "paused"
             Focus.target(this) > 0 -> "left"
@@ -385,6 +417,10 @@ class FocusActivity : Activity() {
         else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val t = if (active) Focus.task(this) else FocusPick.task(today)
+        if (active && Focus.runMode(this) && t != null) {
+            runPart(right, t)
+            return
+        }
         if (active && Focus.onBreak(this)) {
             val walk = mtext("Stand up and walk", 26f, 700, 0xFFF2F3F5.toInt())
             walk.gravity = Gravity.CENTER
@@ -464,6 +500,100 @@ class FocusActivity : Activity() {
                 right.addView(done)
             }
         }
+    }
+
+    /** Run mode: the stack, this step as a sentence, Done / Skip / Two-minute version / Open app. */
+    private fun runPart(right: LinearLayout, t: Task) {
+        val d = Focus.date(this)
+        val r = Store.routines.get(Focus.runId(this))
+        val all = if (r != null) Stacks.tasksOf(r, d) else listOf(t)
+        val i = all.indexOf(t)
+        val step = Stacks.stepOf(t)
+        val head = mtext((r?.name ?: "Stack") + "  ·  step ${i + 1} of ${all.size}", 13f, 700, 0xFF9096A0.toInt())
+        head.gravity = Gravity.CENTER
+        right.addView(head)
+        if (i > 0) {
+            val after = mtext("After " + all[i - 1].title + ", I will", 15f, 500, 0xFF9096A0.toInt())
+            after.gravity = Gravity.CENTER
+            after.setPadding(0, dp(10), 0, 0)
+            right.addView(after)
+        }
+        val title = mtext(t.title, 26f, 800, 0xFFF2F3F5.toInt())
+        title.gravity = Gravity.CENTER
+        title.setPadding(0, dp(4), 0, 0)
+        right.addView(title)
+        if (Stacks.missRun(t) > 0) {
+            val tag = mtext("Don't miss twice", 13f, 800, 0xFFFF8552.toInt())
+            tag.gravity = Gravity.CENTER
+            tag.setPadding(0, dp(6), 0, 0)
+            right.addView(tag)
+        }
+        if (t.subtasks.isNotEmpty()) subtasks(right, t, d)
+
+        fun button(row: LinearLayout, text: String, filled: Boolean, act: () -> Unit) {
+            val b = mtext(text, 16f, 800, if (filled) 0xFF1A0D06.toInt() else 0xFFF2F3F5.toInt())
+            b.gravity = Gravity.CENTER
+            b.maxLines = 1
+            b.background = if (filled) rippled(rounded(0xFFFF8552.toInt(), dp(27)), 0xFF1A0D06.toInt())
+            else rippled(rounded(0, dp(27), 0xFF3A3E46.toInt(), dp(2)), 0xFFF2F3F5.toInt())
+            b.setPadding(dp(10), 0, dp(10), 0)
+            b.setOnClickListener {
+                b.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                act()
+            }
+            val l = LinearLayout.LayoutParams(0, dp(54), 1f)
+            l.marginStart = dp(5)
+            l.marginEnd = dp(5)
+            row.addView(b, l)
+        }
+        fun row(): LinearLayout {
+            val v = LinearLayout(this)
+            v.orientation = LinearLayout.HORIZONTAL
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(12)
+            right.addView(v, lp)
+            return v
+        }
+        // Done (or the two-minute version) ticks the step; the Run moves straight on to the next one.
+        fun finishStep(mini: Boolean) {
+            val next = Stacks.nextStep(t)
+            if (mini) t.mini = true
+            Store.setDone(t, d, true)
+            Store.save()
+            Reminders.taskTicked(this, t, d)
+            Reminders.schedule(this)
+            if (next != null) between("Next: " + next.title) else stackDone()
+        }
+        val first = row()
+        button(first, "Done", true) { finishStep(false) }
+        button(first, "Skip", false) {
+            val next = Focus.skipStep(this)
+            if (next != null) between("Next: " + next.title) else stackDone()
+        }
+        val second = row()
+        if (step != null && step.twoMin.isNotBlank()) button(second, "2′ version", false) { finishStep(true) }
+        if (Stacks.appIntent(this, step) != null) button(second, "Open " + step?.appName, false) { Stacks.openApp(this, step) }
+        if (second.childCount == 0) right.removeView(second)
+        if (step != null && step.twoMin.isNotBlank()) {
+            val hint = mtext("Two-minute version: " + step.twoMin, 13f, 500, 0xFF9096A0.toInt())
+            hint.gravity = Gravity.CENTER
+            hint.setPadding(0, dp(8), 0, 0)
+            right.addView(hint)
+        }
+        val third = row()
+        if (Focus.paused(this)) button(third, "Resume", false) { Focus.resume(this) }
+        else button(third, "Pause", false) { Focus.pause(this) }
+        button(third, "Stop", false) { confirmStop(this) { render() } }
+    }
+
+    /** The last step is done: a moment, then back. */
+    private fun stackDone() {
+        transition = "Stack done ✓"
+        render()
+        handler.postDelayed({
+            transition = null
+            if (!Focus.active(this)) finish() else render()
+        }, 1200)
     }
 
     private fun subtasks(into: LinearLayout, t: Task, d: LocalDate) {
