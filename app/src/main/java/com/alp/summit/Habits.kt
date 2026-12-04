@@ -198,7 +198,7 @@ class ChainsPage(private val a: Activity, private val rerender: () -> Unit) {
             val on = view == i
             val b = a.mtext(label, 13f, if (on) 700 else 600, c(if (on) R.color.text_primary else R.color.text_secondary))
             b.gravity = Gravity.CENTER
-            if (on) b.background = rounded(if (light) 0xFFFFFFFF.toInt() else c(R.color.line), dp(10))
+            if (on) b.background = rounded(if (Look.paper) 0xFFFFFFFF.toInt() else if (light) c(R.color.bg) else c(R.color.line), dp(10))
             b.setOnClickListener {
                 p.edit().putInt("chainView", i).apply()
                 rerender()

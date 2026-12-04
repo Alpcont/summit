@@ -15,6 +15,12 @@ fun appVersion(ctx: Context): String = try {
 
 /** Every Summit version and what changed in it, newest first. */
 val CHANGELOG: List<Pair<String, List<String>>> = listOf(
+    "5.4" to listOf(
+        "Tick boxes moved 12dp to the right, into the content column (the box itself is as before 5.3)",
+        "Sand theme: a darker, warmer beige that is easier on the eyes than Light",
+        "Night-light theme: Sand by day, Amber in the evening (times in Settings); it changes smoothly while Summit is open",
+        "Widgets can use Sand or Night-light too (Settings → Widgets)"
+    ),
     "5.3" to listOf(
         "Fix: tick boxes on Today: a clearer outline in every theme, lined up with the task's title",
         "Hide a note (hold it → Hide); hidden notes and notes pinned to a past day go to \"Hidden\" at the bottom",

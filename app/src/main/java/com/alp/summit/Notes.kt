@@ -153,7 +153,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
     private fun dp(v: Int) = a.dp(v)
 
     /** A raised white card on the light theme, the next surface up on the dark ones. */
-    private fun raised(): Int = if (light) 0xFFFFFFFF.toInt() else c(R.color.surface)
+    private fun raised(): Int = if (Look.paper) 0xFFFFFFFF.toInt() else c(R.color.surface)
 
     /** The round "+" in the corner, only while the Notes tab is showing. */
     fun showFab(show: Boolean) {
@@ -227,14 +227,14 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         // Productivity / Courses / Developer.
         val seg = LinearLayout(a)
         seg.orientation = LinearLayout.HORIZONTAL
-        seg.background = rounded(if (light) 0xFFEFE9E0.toInt() else c(R.color.surface), dp(14))
+        seg.background = rounded(if (Look.paper) 0xFFEFE9E0.toInt() else c(R.color.surface), dp(14))
         seg.setPadding(dp(4), dp(4), dp(4), dp(4))
         for ((label, value) in listOf("Productivity" to "productivity", "Courses" to "courses", "Developer" to "developer")) {
             val on = mode() == value
             val b = a.mtext(label, 13.5f, if (on) 700 else 600, c(if (on) R.color.text_primary else R.color.text_secondary))
             b.gravity = Gravity.CENTER
             if (on) {
-                b.background = rounded(if (light) 0xFFFFFFFF.toInt() else c(R.color.line), dp(10))
+                b.background = rounded(if (Look.paper) 0xFFFFFFFF.toInt() else if (light) c(R.color.bg) else c(R.color.line), dp(10))
                 b.elevation = dp(1).toFloat()
             }
             b.setOnClickListener {
@@ -351,8 +351,8 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
         copyBar.orientation = LinearLayout.HORIZONTAL
         copyBar.gravity = Gravity.CENTER_VERTICAL
         // Dark ink on the light theme; on Dark and Grey a warm, slightly orange-tinted surface.
-        val barBg = if (light) 0xFF1A1714.toInt() else mix(c(R.color.surface), c(R.color.accent), 0.16f)
-        val barFg = if (light) 0xFFFAF7F2.toInt() else c(R.color.text_primary)
+        val barBg = if (Look.paper) 0xFF1A1714.toInt() else if (light) c(R.color.text_primary) else mix(c(R.color.surface), c(R.color.accent), 0.16f)
+        val barFg = if (Look.paper) 0xFFFAF7F2.toInt() else if (light) c(R.color.bg) else c(R.color.text_primary)
         copyBar.background = rounded(barBg, dp(18))
         copyBar.setPadding(dp(16), dp(14), dp(14), dp(14))
         val words = LinearLayout(a)
@@ -418,7 +418,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
             val chip = a.mtext(label, 13f, if (on) 700 else 600, if (on) barFg else c(R.color.text_secondary))
             chip.gravity = Gravity.CENTER
             chip.setPadding(dp(14), 0, dp(14), 0)
-            chip.background = if (on) rounded(barBg, dp(17)) else rounded(0, dp(17), if (light) 0xFFE2DACE.toInt() else c(R.color.line), dp(1))
+            chip.background = if (on) rounded(barBg, dp(17)) else rounded(0, dp(17), if (Look.paper) 0xFFE2DACE.toInt() else c(R.color.line), dp(1))
             chip.setOnClickListener {
                 p.edit().putString("notesFilter", key).apply()
                 fill(content, developer, today)
@@ -487,7 +487,7 @@ class NotesPage(private val a: Activity, private val rerender: () -> Unit) {
             chip.gravity = Gravity.CENTER
             chip.setPadding(dp(14), 0, dp(14), 0)
             chip.background = if (on) rounded(withAlpha(color, 0x2E), dp(17), withAlpha(color, 0x99), dp(1))
-            else rounded(0, dp(17), if (light) 0xFFE2DACE.toInt() else c(R.color.line), dp(1))
+            else rounded(0, dp(17), if (Look.paper) 0xFFE2DACE.toInt() else c(R.color.line), dp(1))
             chip.setOnClickListener {
                 p.edit().putString("notesKind", key).apply()
                 rerender()

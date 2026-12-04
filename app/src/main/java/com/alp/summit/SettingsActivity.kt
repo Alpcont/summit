@@ -57,34 +57,58 @@ class SettingsActivity : Activity() {
         val p = prefs(this)
 
         label("Appearance")
-        val theme = Look.theme(this)
-        row("Theme", theme.replaceFirstChar { it.uppercase() }, getColor(R.color.accent)) {
-            val next = when (theme) {
-                "dark" -> "grey"
-                "grey" -> "light"
-                else -> "dark"
-            }
-            p.edit().putString("theme", next).apply()
-            TodayWidget.refresh(this)    // the widgets follow the theme too
-            recreate()
+        val chosen = Look.chosen(this)
+        val themes = listOf("dark" to "Dark", "grey" to "Grey", "light" to "Light", "sand" to "Sand", "nightlight" to "Night-light")
+        row("Theme", themes.first { it.first == chosen }.second, getColor(R.color.accent)) {
+            AlertDialog.Builder(this).setTitle("Theme")
+                .setSingleChoiceItems(themes.map { it.second }.toTypedArray(), themes.indexOfFirst { it.first == chosen }) { d, i ->
+                    p.edit().putString("theme", themes[i].first).apply()
+                    d.dismiss()
+                    TodayWidget.refresh(this)    // the widgets follow the theme too
+                    FocusWidget.refresh(this)
+                    Reminders.schedule(this)     // Night-light: the widgets change at its times
+                    recreate()
+                }.setNegativeButton("Cancel", null).show()
         }
-        note("Chosen on each device. Tap to switch: Dark → Grey → Light.")
+        if (chosen == "nightlight") {
+            val day = p.getInt("nlDay", 7 * 60)
+            val evening = p.getInt("nlEvening", 19 * 60)
+            row("Sand from", fmtTime(day), 0) {
+                TimePickerDialog(this, R.style.AppDialog, { _, h, m ->
+                    p.edit().putInt("nlDay", h * 60 + m).apply()
+                    Reminders.schedule(this)
+                    TodayWidget.refresh(this)
+                    recreate()
+                }, day / 60, day % 60, true).show()
+            }
+            row("Amber from", fmtTime(evening), 0) {
+                TimePickerDialog(this, R.style.AppDialog, { _, h, m ->
+                    p.edit().putInt("nlEvening", h * 60 + m).apply()
+                    Reminders.schedule(this)
+                    TodayWidget.refresh(this)
+                    recreate()
+                }, evening / 60, evening % 60, true).show()
+            }
+            note("Night-light is Sand during the day and the warmer Amber in the evening. The change happens by itself, also while Summit is open.")
+        } else {
+            note("Chosen on each device. Sand is a darker, warmer beige than Light; Night-light is Sand by day and Amber in the evening.")
+        }
 
         label("Widgets")
         val wt = p.getString("widgetTheme", "app") ?: "app"
-        row("Widget theme", if (wt == "app") "Same as app" else wt.replaceFirstChar { it.uppercase() }, getColor(R.color.accent)) {
-            val next = when (wt) {
-                "app" -> "dark"
-                "dark" -> "grey"
-                "grey" -> "light"
-                else -> "app"
-            }
-            p.edit().putString("widgetTheme", next).apply()
-            TodayWidget.refresh(this)
-            FocusWidget.refresh(this)
-            render()
+        val wThemes = listOf("app" to "Same as app", "dark" to "Dark", "grey" to "Grey", "light" to "Light", "sand" to "Sand", "nightlight" to "Night-light")
+        row("Widget theme", wThemes.firstOrNull { it.first == wt }?.second ?: "Same as app", getColor(R.color.accent)) {
+            AlertDialog.Builder(this).setTitle("Widget theme")
+                .setSingleChoiceItems(wThemes.map { it.second }.toTypedArray(), maxOf(0, wThemes.indexOfFirst { it.first == wt })) { d, i ->
+                    p.edit().putString("widgetTheme", wThemes[i].first).apply()
+                    d.dismiss()
+                    TodayWidget.refresh(this)
+                    FocusWidget.refresh(this)
+                    Reminders.schedule(this)
+                    render()
+                }.setNegativeButton("Cancel", null).show()
         }
-        note("All home-screen widgets use this, separately from the app. Tap to switch: Same as app → Dark → Grey → Light.")
+        note("All home-screen widgets use this, separately from the app.")
 
         label("Morning")
         val nudge = p.getBoolean("nudge", true)

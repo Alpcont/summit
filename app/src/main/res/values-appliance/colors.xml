@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Amber: Night-light in the evening, warmer and dimmer than Sand. -->
+    <color name="bg">#E8D6B8</color>
+    <color name="surface">#DDC8A6</color>
+    <color name="surface2">#D6C19D</color>
+    <color name="line">#D6C19D</color>
+    <color name="text_primary">#3A2A1C</color>
+    <color name="text_secondary">#64503A</color>
+    <color name="text_dim">#85705A</color>
+    <color name="accent">#C8582E</color>
+    <color name="accent_soft">#26C8582E</color>
+    <color name="on_accent">#F6EBD9</color>
+    <color name="danger">#9A3324</color>
+    <color name="box_outline">#8E7656</color>
+</resources>

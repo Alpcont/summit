@@ -31,6 +31,7 @@ object Reminders {
     private const val MORNING = 1
     private const val EVENING = 2
     private const val HABITS = 3
+    private const val THEME = 4
     private const val STALE = 3 * 60 * 60_000L   // do not show reminders more than 3 hours late
 
     private class Event(val at: Long, val task: Task?, val date: LocalDate, val kind: Int, val minutes: Int = -1)
@@ -53,6 +54,11 @@ object Reminders {
             if (p.getBoolean("evening", true)) {
                 val a = millis(d, p.getInt("eveningTime", 21 * 60 + 30))
                 if (a > from && a <= to) out.add(Event(a, null, d, EVENING))
+            }
+            // Night-light: the widgets change to Sand or Amber at its times (no notification).
+            if (Look.usesNightLight(ctx)) for (m in listOf(p.getInt("nlDay", 7 * 60), p.getInt("nlEvening", 19 * 60))) {
+                val a = millis(d, m)
+                if (a > from && a <= to) out.add(Event(a, null, d, THEME))
             }
             // Each habit has its own evening time; one notification per time.
             if (p.getBoolean("habitRemind", true)) {
@@ -153,6 +159,7 @@ object Reminders {
         for (e in due) show(ctx, e)
         schedule(ctx)
         TodayWidget.refresh(ctx)   // also turns the widget over to the new day after midnight
+        FocusWidget.refresh(ctx)
     }
 
     fun canNotify(ctx: Context): Boolean =
@@ -160,6 +167,7 @@ object Reminders {
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun show(ctx: Context, e: Event) {
+        if (e.kind == THEME) return      // only wakes the widgets (see fire)
         if (!canNotify(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         channels(nm)

@@ -54,44 +54,119 @@ object Look {
     var current = "dark"
         private set
 
-    fun theme(ctx: Context): String = when (prefs(ctx).getString("theme", "dark")) {
-        "light" -> "light"
-        "grey" -> "grey"
+    /** Sand or Amber: the warm light themes. */
+    val warm: Boolean get() = current == "sand" || current == "amber"
+
+    /** The plain Light theme (white cards). */
+    val paper: Boolean get() = current == "light"
+
+    /** What was chosen in Settings: dark, grey, light, sand or nightlight. */
+    fun chosen(ctx: Context): String = when (val t = prefs(ctx).getString("theme", "dark")) {
+        "light", "grey", "sand", "nightlight" -> t
         else -> "dark"
     }
 
-    fun isLight(ctx: Context): Boolean = theme(ctx) == "light"
+    /** Night-light: Sand from the day time (07:00) on, Amber from the evening time (19:00) on. */
+    fun nightLight(ctx: Context): String {
+        val p = prefs(ctx)
+        val day = p.getInt("nlDay", 7 * 60)
+        val evening = p.getInt("nlEvening", 19 * 60)
+        val now = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        val isDay = if (day <= evening) now in day until evening else now >= day || now < evening
+        return if (isDay) "sand" else "amber"
+    }
 
-    /** The widgets' own theme (Settings → Widgets): the app's theme, or always dark, grey or light. */
-    fun widgetTheme(ctx: Context): String = when (prefs(ctx).getString("widgetTheme", "app")) {
-        "dark" -> "dark"
-        "grey" -> "grey"
-        "light" -> "light"
+    /** The theme in effect now: dark, grey, light, sand or amber. */
+    fun theme(ctx: Context): String = when (val t = chosen(ctx)) {
+        "nightlight" -> nightLight(ctx)
+        else -> t
+    }
+
+    fun isLight(ctx: Context): Boolean = theme(ctx) in setOf("light", "sand", "amber")
+
+    /** The widgets' own theme (Settings → Widgets): the app's theme, or one of their own. */
+    fun widgetTheme(ctx: Context): String = when (val t = prefs(ctx).getString("widgetTheme", "app")) {
+        "dark", "grey", "light", "sand" -> t
+        "nightlight" -> nightLight(ctx)
         else -> theme(ctx)
     }
 
+    /** Whether the app or the widgets follow Night-light (then they change at its times). */
+    fun usesNightLight(ctx: Context): Boolean =
+        chosen(ctx) == "nightlight" || prefs(ctx).getString("widgetTheme", "app") == "nightlight"
+
     fun wrap(base: Context): Context {
         current = theme(base)
-        light = current == "light"
+        light = current in setOf("light", "sand", "amber")
+        val C = android.content.res.Configuration.UI_MODE_TYPE_NORMAL
         val c = android.content.res.Configuration()
+        // Each theme reaches its own colour file: values/ (light), values-night/ (dark),
+        // values-desk-night/ (grey), values-desk/ (sand), values-appliance/ (amber).
         c.uiMode = when (current) {
-            "light" -> android.content.res.Configuration.UI_MODE_TYPE_NORMAL or android.content.res.Configuration.UI_MODE_NIGHT_NO
+            "light" -> C or android.content.res.Configuration.UI_MODE_NIGHT_NO
             "grey" -> android.content.res.Configuration.UI_MODE_TYPE_DESK or android.content.res.Configuration.UI_MODE_NIGHT_YES
-            else -> android.content.res.Configuration.UI_MODE_TYPE_NORMAL or android.content.res.Configuration.UI_MODE_NIGHT_YES
+            "sand" -> android.content.res.Configuration.UI_MODE_TYPE_DESK or android.content.res.Configuration.UI_MODE_NIGHT_NO
+            "amber" -> android.content.res.Configuration.UI_MODE_TYPE_APPLIANCE or android.content.res.Configuration.UI_MODE_NIGHT_NO
+            else -> C or android.content.res.Configuration.UI_MODE_NIGHT_YES
         }
         return base.createConfigurationContext(c)
     }
 
-    /** Category and course colours: a little deeper on the light background so text stays readable. */
-    fun tone(color: Int): Int = if (!light) color else deeper(color)
+    /** Category and course colours: deeper on the light themes so text stays readable (most on Sand and Amber). */
+    fun tone(color: Int): Int = if (!light) color else deeper(color, if (warm) 0.6f else 0.74f)
 
-    fun deeper(color: Int): Int {
+    fun deeper(color: Int, value: Float = 0.74f): Int {
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(color, hsv)
         hsv[1] = min(1f, hsv[1] * 1.12f)
-        hsv[2] = hsv[2] * 0.74f
+        hsv[2] = hsv[2] * value
         return android.graphics.Color.HSVToColor(android.graphics.Color.alpha(color), hsv)
     }
+}
+
+/**
+ * Night-light while a screen is open: every 30 seconds it checks whether the theme has changed
+ * (Sand ⇄ Amber). If so, the screen fades out, is rebuilt in the new colours and fades back in.
+ */
+class ThemeWatch(private val a: Activity, private val applied: () -> String, private val rebuild: () -> Unit) {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val check = object : Runnable {
+        override fun run() {
+            if (Look.theme(a) != applied()) {
+                val root = a.window.decorView
+                root.animate().alpha(0f).setDuration(350).withEndAction { rebuild() }.start()
+                return
+            }
+            handler.postDelayed(this, 30_000L)
+        }
+    }
+
+    fun start() {
+        handler.removeCallbacks(check)
+        if (Look.chosen(a) == "nightlight") handler.postDelayed(check, 30_000L)
+    }
+
+    fun stop() = handler.removeCallbacks(check)
+
+    companion object {
+        /** After a rebuild: fade the new screen in. */
+        fun fadeIn(a: Activity) {
+            val root = a.window.decorView
+            root.alpha = 0f
+            root.animate().alpha(1f).setDuration(450).start()
+        }
+    }
+}
+
+/** A widget's colours for a theme: background, text, secondary text, dim text, red, accent. */
+class WidgetColors(val bg: Int, val primary: Int, val secondary: Int, val dim: Int, val danger: Int, val accent: Int)
+
+fun widgetColors(theme: String): WidgetColors = when (theme) {
+    "light" -> WidgetColors(R.drawable.widget_bg_light, 0xFF1F1A16.toInt(), 0xFF6B6159.toInt(), 0xFFA0968C.toInt(), 0xFFD9443F.toInt(), 0xFFF47A45.toInt())
+    "sand" -> WidgetColors(R.drawable.widget_bg_sand, 0xFF2F261E.toInt(), 0xFF64564A.toInt(), 0xFF857563.toInt(), 0xFF9E3426.toInt(), 0xFFC95A30.toInt())
+    "amber" -> WidgetColors(R.drawable.widget_bg_amber, 0xFF3A2A1C.toInt(), 0xFF64503A.toInt(), 0xFF85705A.toInt(), 0xFF9A3324.toInt(), 0xFFC8582E.toInt())
+    "grey" -> WidgetColors(R.drawable.widget_bg_grey, 0xFFECEDEF.toInt(), 0xFFA3A9B2.toInt(), 0xFF7A808A.toInt(), 0xFFFF6B6B.toInt(), 0xFFFF8552.toInt())
+    else -> WidgetColors(R.drawable.widget_bg, 0xFFF2F3F5.toInt(), 0xFF9096A0.toInt(), 0xFF5C616B.toInt(), 0xFFFF6B6B.toInt(), 0xFFFF8552.toInt())
 }
 
 // ---------- Manrope, the font of the Notes and Chains screens (bundled in assets/fonts) ----------
@@ -358,7 +433,7 @@ class BoxView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         val r = s * 0.3f
         rect.set(l, t, l + s, t + s)
         if (p < 1f) {
-            outline.strokeWidth = 1.7f * d
+            outline.strokeWidth = 1.6f * d
             outline.color = outlineColor
             c.drawRoundRect(rect, r, r, outline)
         }
