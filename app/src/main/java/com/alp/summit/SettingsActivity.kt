@@ -183,14 +183,21 @@ class SettingsActivity : Activity() {
         note(if (blocking) "During focus every other app shows Summit's block screen until the timer ends or you stop the session."
             else "Off: apps are not blocked. Tap App blocking for the steps to switch on Summit in Accessibility settings.")
 
-        label("Routines")
+        label("Routines & stacks")
         for (r in Store.routines.items.sortedBy { it.name.lowercase() }) {
-            row(r.name, plural(r.items.size, "task") + "  ›", 0) {
+            row(r.name, plural(r.items.size, if (r.days != 0 || r.anchor.isNotEmpty()) "step" else "task") + "  ›", 0) {
                 startActivity(Intent(this, RoutineActivity::class.java).putExtra("id", r.id))
             }
         }
         row("New routine", "+", getColor(R.color.accent)) { startActivity(Intent(this, RoutineActivity::class.java)) }
-        note("A routine is a saved set of tasks. Apply it to a day from its menu (⋮ on Today or in the Calendar) or in the evening planning; save a day as a routine from the same menu.")
+        note("A routine is a saved set of tasks; a habit stack is one with its steps in order, an anchor and weekdays (Chains → Stacks). Apply one to a day from its menu (⋮ on Today or in the Calendar) or in the evening planning; on a stack's weekdays its tasks appear by themselves.")
+        label("Stacks")
+        val nextStep = p.getBoolean("nextStepNote", true)
+        row("Next step notification", if (nextStep) "On" else "Off", if (nextStep) getColor(R.color.accent) else 0) {
+            p.edit().putBoolean("nextStepNote", !nextStep).apply()
+            render()
+        }
+        note("When you tick a stack's step from a widget or a notification, Summit tells you the next one. Per device.")
 
         label("Evening reflection")
         val reflect = p.getBoolean("reflectOn", true)

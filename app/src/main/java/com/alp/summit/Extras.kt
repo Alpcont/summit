@@ -203,6 +203,7 @@ class PlanActivity : SheetActivity() {
         val sunday = today.dayOfWeek == java.time.DayOfWeek.SUNDAY
         setup(if (sunday) "Weekly review" else "Plan tomorrow")
         prefs(this).edit().putString("planShown", today.toString()).apply()
+        Stacks.ensure(this)   // tomorrow's habit stacks are already planned
         if (sunday) weekReview()
 
         val (done, total) = Store.progress(today)

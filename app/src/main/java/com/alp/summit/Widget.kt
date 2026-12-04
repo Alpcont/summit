@@ -32,6 +32,7 @@ open class TodayWidget : AppWidgetProvider() {
                 Store.save()            // saving also redraws the widgets
                 if (t.isDone(d)) Reminders.taskTicked(ctx, t, d)
                 Reminders.schedule(ctx)
+                Stacks.tickedOutside(ctx, t)
             }
             return
         }

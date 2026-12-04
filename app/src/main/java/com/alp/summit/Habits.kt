@@ -161,7 +161,7 @@ class ChainsPage(private val a: Activity, private val rerender: () -> Unit) {
         val today = LocalDate.now()
         val p = prefs(a)
         val habits = listOf(focusHabit(a)) + Store.habits.items.sortedBy { it.created }
-        val view = p.getInt("chainView", 0).coerceIn(0, 2)       // 0 One, 1 Marked, 2 All
+        val view = p.getInt("chainView", 0).coerceIn(0, 3)       // 0 One, 1 Marked, 2 All, 3 Stacks
 
         // Header: title, today's count, add button.
         val head = LinearLayout(a)
@@ -184,8 +184,10 @@ class ChainsPage(private val a: Activity, private val rerender: () -> Unit) {
         add.setColorFilter(c(R.color.accent))
         add.scaleType = ImageView.ScaleType.CENTER
         add.background = rippled(rounded(c(R.color.surface), dp(22)), c(R.color.accent))
-        add.contentDescription = "Add habit"
-        add.setOnClickListener { edit(null) }
+        add.contentDescription = if (view == 3) "Add stack" else "Add habit"
+        add.setOnClickListener {
+            if (view == 3) a.startActivity(android.content.Intent(a, RoutineActivity::class.java).putExtra("stack", true)) else edit(null)
+        }
         head.addView(add, LinearLayout.LayoutParams(dp(44), dp(44)))
         list.addView(head)
 
@@ -194,7 +196,7 @@ class ChainsPage(private val a: Activity, private val rerender: () -> Unit) {
         seg.orientation = LinearLayout.HORIZONTAL
         seg.background = rounded(c(R.color.surface), dp(14))
         seg.setPadding(dp(4), dp(4), dp(4), dp(4))
-        for ((i, label) in listOf("One", "Marked", "All").withIndex()) {
+        for ((i, label) in listOf("One", "Marked", "All", "Stacks").withIndex()) {
             val on = view == i
             val b = a.mtext(label, 13f, if (on) 700 else 600, c(if (on) R.color.text_primary else R.color.text_secondary))
             b.gravity = Gravity.CENTER
@@ -212,6 +214,10 @@ class ChainsPage(private val a: Activity, private val rerender: () -> Unit) {
 
         when (view) {
             0 -> onePager(list, habits, today)
+            3 -> {
+                a.stackCards(list, rerender)
+                return
+            }
             else -> {
                 val shown = if (view == 1) habits.filter { it.marked } else habits
                 if (shown.isEmpty()) {

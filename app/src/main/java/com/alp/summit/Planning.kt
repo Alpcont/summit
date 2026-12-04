@@ -106,23 +106,40 @@ object Planner {
 
 // ---------- Routines ----------
 
-/** A task inside a routine. */
+/**
+ * A task inside a routine: one step of a habit stack ("After [previous step], I will [this step]").
+ * `time` is the step's pinned time (-1 = it simply follows the order).
+ */
 class RoutineItem(
     var title: String, var time: Int = -1, var duration: Int = 0, var categoryId: String = "", var priority: Int = 2,
-    val subtasks: ArrayList<String> = ArrayList(), val reminds: ArrayList<Int> = ArrayList()
+    val subtasks: ArrayList<String> = ArrayList(), val reminds: ArrayList<Int> = ArrayList(),
+    var id: String = UUID.randomUUID().toString()
 ) {
-    fun json(): JSONObject = JSONObject().put("title", title).put("time", time).put("duration", duration)
-        .put("category", categoryId).put("priority", priority).put("subtasks", JSONArray(subtasks)).put("reminds", JSONArray(reminds))
+    var habitId = ""      // a Chains habit this step links when ticked
+    var twoMin = ""       // the two-minute version, e.g. "Read 1 page"
+    var appPkg = ""       // an app to open when the step starts ("" = none)
+    var appName = ""
+
+    fun json(): JSONObject {
+        val o = JSONObject().put("title", title).put("time", time).put("duration", duration)
+            .put("category", categoryId).put("priority", priority).put("subtasks", JSONArray(subtasks)).put("reminds", JSONArray(reminds))
+            .put("id", id)
+        if (habitId.isNotEmpty()) o.put("habit", habitId)
+        if (twoMin.isNotEmpty()) o.put("twoMin", twoMin)
+        if (appPkg.isNotEmpty()) o.put("app", appPkg).put("appName", appName)
+        return o
+    }
 
     /** A new ordinary task on day `d`. */
-    fun toTask(d: LocalDate): Task {
-        val t = Task()
+    fun toTask(d: LocalDate, taskId: String = UUID.randomUUID().toString()): Task {
+        val t = Task(taskId)
         t.title = title
         t.date = d
         t.time = time
         t.duration = duration
         t.categoryId = categoryId
         t.priority = priority
+        t.habitId = habitId
         for (s in subtasks) t.subtasks.add(Subtask(UUID.randomUUID().toString(), s))
         if (reminds.isEmpty()) t.remind = -1 else {
             val sorted = reminds.sorted()
@@ -132,11 +149,26 @@ class RoutineItem(
         return t
     }
 
+    fun copy(): RoutineItem {
+        val r = RoutineItem(title, time, duration, categoryId, priority, ArrayList(subtasks), ArrayList(reminds), id)
+        r.habitId = habitId
+        r.twoMin = twoMin
+        r.appPkg = appPkg
+        r.appName = appName
+        return r
+    }
+
     companion object {
-        fun from(j: JSONObject): RoutineItem {
+        /** `fallbackId` is used for steps saved before 6.0 (the same on every device). */
+        fun from(j: JSONObject, fallbackId: String = UUID.randomUUID().toString()): RoutineItem {
             val r = RoutineItem(j.optString("title"), j.optInt("time", -1), j.optInt("duration", 0), j.optString("category"), j.optInt("priority", 2))
             j.optJSONArray("subtasks")?.let { a -> for (i in 0 until a.length()) r.subtasks.add(a.getString(i)) }
             j.optJSONArray("reminds")?.let { a -> for (i in 0 until a.length()) r.reminds.add(a.optInt(i)) }
+            r.id = j.optString("id").ifEmpty { fallbackId }
+            r.habitId = j.optString("habit")
+            r.twoMin = j.optString("twoMin")
+            r.appPkg = j.optString("app")
+            r.appName = j.optString("appName")
             return r
         }
 
@@ -144,36 +176,82 @@ class RoutineItem(
             val r = RoutineItem(t.title, t.time, t.duration, t.categoryId, t.priority)
             r.subtasks.addAll(t.subtasks.map { it.title })
             r.reminds.addAll(t.reminders())
+            r.habitId = t.habitId
             return r
         }
     }
 }
 
-/** A named, saved set of tasks, e.g. "Morning routine". Applied to a day, it makes ordinary tasks. */
+/**
+ * A named, saved set of tasks, e.g. "Morning routine". Applied to a day, it makes ordinary tasks.
+ * Since 6.0 it is also a habit stack: its items are steps in order, it can start at a time or after
+ * a habit or task, and on its weekdays (`days`) its tasks are made by themselves (see Stacks.ensure).
+ * A routine without days works as before: applied by hand.
+ */
 class Routine(id: String = UUID.randomUUID().toString()) : Synced(id) {
     var name = ""
     val items = ArrayList<RoutineItem>()
     var created = System.currentTimeMillis()
+    var days = 0                     // weekdays it runs by itself: bit 0 = Monday ... bit 6 = Sunday; 0 = by hand
+    var anchor = ""                  // "" none, "time" (anchorTime), "habit:<id>", "task:<words>"
+    var anchorTime = -1
+    var focusRules = false           // app blocking and Do Not Disturb during Run
+    val prep = ArrayList<String>()   // things to prepare the evening before
+    val made = HashSet<String>()     // dates its tasks were made for (by itself or by hand), never twice
 
     override fun json(): JSONObject {
         val a = JSONArray()
         for (it in items) a.put(it.json())
-        return JSONObject().put("id", id).put("name", name).put("items", a).put("created", created).put("updated", updated)
+        val o = JSONObject().put("id", id).put("name", name).put("items", a).put("created", created).put("updated", updated)
+        // Written only when used, so routines from before keep the same fingerprint (apart from step ids).
+        if (days != 0) o.put("days", days)
+        if (anchor.isNotEmpty()) o.put("anchor", anchor).put("anchorTime", anchorTime)
+        if (focusRules) o.put("focusRules", true)
+        if (prep.isNotEmpty()) o.put("prep", JSONArray(prep))
+        if (made.isNotEmpty()) o.put("made", JSONArray(made.sorted()))
+        return o
+    }
+
+    fun runsOn(d: LocalDate): Boolean = days and (1 shl (d.dayOfWeek.value - 1)) != 0
+
+    /** The new task for step `item` on day `d`, marked with this stack, the date and the step. */
+    fun stepTask(item: RoutineItem, d: LocalDate, taskId: String = UUID.randomUUID().toString()): Task {
+        val t = item.toTask(d, taskId)
+        t.stackId = id
+        t.stackDate = d.toString()
+        t.stepId = item.id
+        return t
     }
 
     /** Adds the routine's tasks to day `d`; returns them (for Undo). */
     fun apply(d: LocalDate): List<Task> {
-        val made = items.map { it.toTask(d) }
+        val made = items.map { stepTask(it, d) }
         Store.tasks.addAll(made)
+        markMade(d)
         return made
+    }
+
+    fun markMade(d: LocalDate) {
+        if (this.made.add(d.toString())) {
+            // Only recent dates matter; older ones are forgotten.
+            val keep = LocalDate.now().minusDays(40).toString()
+            this.made.removeAll { it < keep }
+            touch()
+        }
     }
 
     companion object {
         fun from(j: JSONObject): Routine {
             val r = Routine(j.getString("id"))
             r.name = j.optString("name")
-            j.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) r.items.add(RoutineItem.from(a.getJSONObject(i))) }
+            j.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) r.items.add(RoutineItem.from(a.getJSONObject(i), r.id + "-" + i)) }
             r.created = j.optLong("created", r.created)
+            r.days = j.optInt("days", 0)
+            r.anchor = j.optString("anchor")
+            r.anchorTime = j.optInt("anchorTime", -1)
+            r.focusRules = j.optBoolean("focusRules", false)
+            j.optJSONArray("prep")?.let { a -> for (i in 0 until a.length()) r.prep.add(a.getString(i)) }
+            j.optJSONArray("made")?.let { a -> for (i in 0 until a.length()) r.made.add(a.getString(i)) }
             return r
         }
     }
@@ -208,7 +286,7 @@ fun Activity.saveDayAsRoutine(d: LocalDate) {
 fun Activity.pickRoutine(d: LocalDate, applied: (Routine, List<Task>) -> Unit) {
     val list = Store.routines.items.sortedBy { it.name.lowercase() }
     if (list.isEmpty()) {
-        AlertDialog.Builder(this).setMessage("No routines yet. Save a day as a routine from its menu, or make one in Settings → Routines.")
+        AlertDialog.Builder(this).setMessage("No routines yet. Save a day as a routine from its menu, or make one in Settings → Routines & stacks.")
             .setPositiveButton("New routine") { _, _ -> startActivity(Intent(this, RoutineActivity::class.java)) }
             .setNegativeButton("Close", null).show()
         return
@@ -220,165 +298,6 @@ fun Activity.pickRoutine(d: LocalDate, applied: (Routine, List<Task>) -> Unit) {
             Reminders.schedule(this)
             applied(list[i], made)
         }.show()
-}
-
-/** Make or change a routine: its name and its tasks. */
-class RoutineActivity : SheetActivity() {
-    private lateinit var routine: Routine
-    private var isNew = false
-    private lateinit var nameInput: EditText
-    private lateinit var itemsBox: LinearLayout
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val found = Store.routines.get(intent.getStringExtra("id"))
-        isNew = found == null
-        routine = found ?: Routine()
-        setup(if (isNew) "New routine" else "Routine")
-        nameInput = EditText(this)
-        nameInput.hint = "Name, e.g. Morning routine"
-        nameInput.textSize = 20f
-        nameInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        nameInput.setTextColor(getColor(R.color.text_primary))
-        nameInput.setHintTextColor(getColor(R.color.text_dim))
-        nameInput.background = null
-        nameInput.setText(routine.name)
-        body.addView(nameInput)
-        label(body, "Tasks")
-        itemsBox = LinearLayout(this)
-        itemsBox.orientation = LinearLayout.VERTICAL
-        body.addView(itemsBox)
-        val add = chip("+ Add a task", true)
-        add.setOnClickListener { editItem(null) }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = dp(12)
-        body.addView(add, lp)
-        if (!isNew) {
-            val del = text(body, "Delete routine", 15f, R.color.danger, 26)
-            del.setPadding(0, dp(26), 0, dp(10))
-            del.setOnClickListener {
-                AlertDialog.Builder(this).setMessage("Delete \"${routine.name}\"? Tasks it already made stay.")
-                    .setPositiveButton("Delete") { _, _ ->
-                        Store.routines.get(routine.id)?.let { Store.routines.remove(it) }
-                        Store.save()
-                        finish()
-                    }.setNegativeButton("Cancel", null).show()
-            }
-        }
-        action.visibility = View.VISIBLE
-        action.text = "Save"
-        action.setOnClickListener {
-            routine.name = nameInput.text.toString().trim().ifEmpty { "Routine" }
-            routine.touch()
-            if (Store.routines.get(routine.id) == null) Store.routines.add(routine)
-            Store.save()
-            finish()
-        }
-        render()
-    }
-
-    private fun render() {
-        itemsBox.removeAllViews()
-        if (routine.items.isEmpty()) text(itemsBox, "No tasks yet.", 14f, R.color.text_dim)
-        for (it in routine.items.sortedWith(compareBy({ if (it.time >= 0) it.time else 9999 }, { -it.priority }))) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.VERTICAL
-            row.background = rippled(rounded(getColor(R.color.surface), dp(14)), getColor(R.color.text_primary))
-            row.setPadding(dp(14), dp(10), dp(14), dp(10))
-            text(row, it.title, 15.5f, R.color.text_primary)
-            val parts = ArrayList<String>()
-            if (it.time >= 0) parts.add(fmtTime(it.time))
-            if (it.duration > 0) parts.add(fmtDuration(it.duration))
-            if (it.priority == 3) parts.add("High") else if (it.priority == 1) parts.add("Low")
-            Store.category(it.categoryId)?.let { c -> parts.add(c.name) }
-            if (it.subtasks.isNotEmpty()) parts.add(plural(it.subtasks.size, "subtask"))
-            if (it.reminds.isNotEmpty()) parts.add(plural(it.reminds.size, "reminder"))
-            if (parts.isNotEmpty()) text(row, parts.joinToString("  ·  "), 13f, R.color.text_secondary, 2)
-            val item = it
-            row.setOnClickListener { editItem(item) }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = dp(6)
-            itemsBox.addView(row, lp)
-        }
-    }
-
-    /** One task of the routine: title, time, duration, priority, category, subtasks, reminders. */
-    private fun editItem(item: RoutineItem?) {
-        val work = RoutineItem(item?.title ?: "", item?.time ?: -1, item?.duration ?: 0, item?.categoryId ?: "", item?.priority ?: 2)
-        item?.let { work.subtasks.addAll(it.subtasks); work.reminds.addAll(it.reminds) }
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(22), dp(8), dp(22), 0)
-        val title = EditText(this)
-        title.hint = "Task"
-        title.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        title.setText(work.title)
-        box.addView(title)
-        val chips = FlowLayout(this)
-        chips.setPadding(0, dp(10), 0, 0)
-        box.addView(chips)
-        val subs = EditText(this)
-        subs.hint = "Subtasks, one per line"
-        subs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        subs.setText(work.subtasks.joinToString("\n"))
-        box.addView(subs)
-        fun paint() {
-            chips.removeAllViews()
-            fun c(label: String, on: Boolean, tint: Int = getColor(R.color.accent), act: () -> Unit) {
-                val v = chip(label, on, tint)
-                v.setOnClickListener {
-                    act()
-                    paint()
-                }
-                chips.addView(v)
-            }
-            c(if (work.time >= 0) fmtTime(work.time) else "Add a time", work.time >= 0) {
-                val start = if (work.time >= 0) work.time else 8 * 60
-                TimePickerDialog(this, R.style.AppDialog, { _, h, m ->
-                    work.time = h * 60 + m
-                    paint()
-                }, start / 60, start % 60, true).show()
-            }
-            if (work.time >= 0) c("No time", false) { work.time = -1 }
-            for (m in intArrayOf(15, 30, 45, 60, 90)) c(fmtDuration(m), work.duration == m) { work.duration = if (work.duration == m) 0 else m }
-            c("Low", work.priority == 1) { work.priority = 1 }
-            c("Medium", work.priority == 2) { work.priority = 2 }
-            c("High", work.priority == 3, getColor(R.color.danger)) { work.priority = 3 }
-            for (cat in Store.categories) c(cat.name, work.categoryId == cat.id, Look.tone(cat.color)) {
-                work.categoryId = if (work.categoryId == cat.id) "" else cat.id
-            }
-            if (work.time >= 0) {
-                c("No reminder", work.reminds.isEmpty()) { work.reminds.clear() }
-                for (m in intArrayOf(0, 10, 30, 60)) c(if (m == 0) "Remind at the time" else "$m min before", m in work.reminds) {
-                    if (!work.reminds.remove(m)) work.reminds.add(m)
-                }
-            }
-        }
-        paint()
-        val b = AlertDialog.Builder(this).setTitle(if (item == null) "Add a task" else "Task").setView(android.widget.ScrollView(this).also { it.addView(box) })
-            .setPositiveButton("Save") { _, _ ->
-                work.title = title.text.toString().trim()
-                if (work.title.isEmpty()) return@setPositiveButton
-                work.subtasks.clear()
-                work.subtasks.addAll(subs.text.toString().lines().mapNotNull { noteLine(it) })
-                if (item == null) routine.items.add(work) else {
-                    item.title = work.title
-                    item.time = work.time
-                    item.duration = work.duration
-                    item.priority = work.priority
-                    item.categoryId = work.categoryId
-                    item.subtasks.clear(); item.subtasks.addAll(work.subtasks)
-                    item.reminds.clear(); item.reminds.addAll(work.reminds)
-                }
-                render()
-            }
-            .setNegativeButton("Cancel", null)
-        if (item != null) b.setNeutralButton("Remove") { _, _ ->
-            routine.items.remove(item)
-            render()
-        }
-        b.show()
-    }
 }
 
 // ---------- Upcoming: the next 4 weeks ----------

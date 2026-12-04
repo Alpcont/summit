@@ -151,6 +151,7 @@ object Reminders {
     /** Show what became due since the last time, then plan the next alarm. */
     fun fire(ctx: Context) {
         Store.load(ctx)
+        Stacks.ensure(ctx)   // a new day: the habit stacks make their tasks
         val now = System.currentTimeMillis()
         val p = prefs(ctx)
         val from = maxOf(p.getLong("lastFire", now - 60_000L), now - STALE)
@@ -279,6 +280,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 Store.setDone(t, d, true)
                 Store.save()
                 Reminders.taskTicked(ctx, t, d)
+                Reminders.schedule(ctx)
+                Stacks.tickedOutside(ctx, t)
             }
             ctx.getSystemService(NotificationManager::class.java)?.cancel(intent.getIntExtra("nid", 0))
         } else {

@@ -45,6 +45,12 @@ class Task(val id: String = UUID.randomUUID().toString()) {
     var moves = 0                      // how often it was moved to another day (for the weekly review)
     var habitId = ""                   // a habit this task is connected to: ticking one links the other
     var courseId = ""                  // the course this task is for (study time counts toward it)
+    // Habit stacks (6.0): the stack (Routine) and step that made this task, and the date it was made for.
+    var stackId = ""
+    var stackDate = ""
+    var stepId = ""
+    var mini = false                   // done as the two-minute version (counts as done)
+    var fixed = false                  // a fixed time: "Reflow my day" never moves it
     var created = System.currentTimeMillis()
     var updated = created
     var syncHash = 0                   // fingerprint of the content last exchanged with the cloud; 0 = never
@@ -106,6 +112,7 @@ class Task(val id: String = UUID.randomUUID().toString()) {
         priority = o.priority; categoryId = o.categoryId; repeatMask = o.repeatMask; endDate = o.endDate; repeatRule = o.repeatRule
         remind = o.remind; done = o.done; rank = o.rank; spent = o.spent; created = o.created; updated = o.updated
         origin = o.origin; moves = o.moves; habitId = o.habitId; courseId = o.courseId
+        stackId = o.stackId; stackDate = o.stackDate; stepId = o.stepId; mini = o.mini; fixed = o.fixed
         moreReminds.clear(); moreReminds.addAll(o.moreReminds)
         doneDates.clear(); doneDates.addAll(o.doneDates)
         skipDates.clear(); skipDates.addAll(o.skipDates)
@@ -250,6 +257,9 @@ object Store {
         if (t.courseId.isNotEmpty()) o.put("course", t.courseId)
         if (t.repeatRule.isNotEmpty()) o.put("rule", t.repeatRule)
         if (t.moreReminds.isNotEmpty()) o.put("moreReminds", JSONArray(t.moreReminds))
+        if (t.stackId.isNotEmpty()) o.put("stack", t.stackId).put("stackDate", t.stackDate).put("step", t.stepId)
+        if (t.mini) o.put("mini", true)
+        if (t.fixed) o.put("fixed", true)
         return o
     }
 
@@ -302,6 +312,11 @@ object Store {
         t.courseId = j.optString("course")
         t.repeatRule = j.optString("rule")
         j.optJSONArray("moreReminds")?.let { a -> for (k in 0 until a.length()) t.moreReminds.add(a.optInt(k)) }
+        t.stackId = j.optString("stack")
+        t.stackDate = j.optString("stackDate")
+        t.stepId = j.optString("step")
+        t.mini = j.optBoolean("mini", false)
+        t.fixed = j.optBoolean("fixed", false)
         return t
     }
 
@@ -595,6 +610,7 @@ object Store {
         } else {
             t.done = value
         }
+        if (!value) t.mini = false
         t.updated = System.currentTimeMillis()
         // A task connected to a habit links (or unlinks) that habit for the day, if the day can still be linked.
         val h = habits.get(t.habitId)
@@ -619,6 +635,7 @@ object Store {
             } else {
                 t.done = on
             }
+            if (!on) t.mini = false
             t.updated = now
         }
         if (on) {

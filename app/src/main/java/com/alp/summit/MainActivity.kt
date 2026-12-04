@@ -241,6 +241,7 @@ class MainActivity : Activity() {
             if (shown == today) shown = now
             today = now
         }
+        Stacks.ensure(this)   // today's and tomorrow's habit stacks make their tasks (once per date)
         render(if (firstShow) PAGE else NONE)
         firstShow = false
         // Changes from the other device slide into place while the app is open.
@@ -534,7 +535,10 @@ class MainActivity : Activity() {
         // The focus card, under the mountain (today only).
         if (isToday) {
             val hl = h as LinearLayout
-            hl.addView(focusCard(today) { render() }, hl.indexOfChild(h.findViewById(R.id.focus_banner)))
+            var at = hl.indexOfChild(h.findViewById(R.id.focus_banner))
+            hl.addView(focusCard(today) { render() }, at++)
+            // Habit stacks: the step that is up now, under the focus card.
+            for (c in nextUpCards(today) { t -> setDone(t, today, true) }) hl.addView(c, at++)
         }
         val nowMinutes = LocalTime.now().hour * 60 + LocalTime.now().minute
         if (isToday && p.getBoolean("evening", true) && nowMinutes >= p.getInt("eveningTime", 21 * 60 + 30) &&
