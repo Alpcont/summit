@@ -345,3 +345,240 @@ fun peakMoment(a: Activity) {
     content.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     v.play { content.removeView(v) }
 }
+
+// ---------- Day hours, the overcommit bar and "Reflow my day" ----------
+
+object DayLoad {
+    fun from(ctx: android.content.Context): Int = prefs(ctx).getInt("dayFrom", 9 * 60)
+    fun to(ctx: android.content.Context): Int = prefs(ctx).getInt("dayTo", 22 * 60)
+
+    /** Minutes of open tasks (no duration = 30 min, like auto-fill). */
+    fun planned(d: LocalDate): Int = Store.on(d).filter { !it.isDone(d) }.sumOf { if (it.duration > 0) it.duration else 30 }
+
+    /** The day's hours minus phone calendar events and exams; today only from now on. */
+    fun free(ctx: android.content.Context, d: LocalDate, today: LocalDate): Int {
+        if (d.isBefore(today)) return 0
+        val start = if (d == today) maxOf(from(ctx), nowMinutes()) else from(ctx)
+        val end = to(ctx)
+        if (start >= end) return 0
+        val busy = (PhoneCalendar.on(ctx, d) + Courses.examEvents(d)).filter { !it.allDay }
+            .map { Pair(maxOf(start, it.start), minOf(end, it.end)) }.filter { it.first < it.second }.sortedBy { it.first }
+        var taken = 0
+        var reach = start
+        for ((a, b) in busy) {
+            val s = maxOf(a, reach)
+            if (b > s) {
+                taken += b - s
+                reach = b
+            }
+        }
+        return maxOf(0, end - start - taken)
+    }
+
+    /** "9 h 10 m", "45 m", "2 h". */
+    fun hm(m: Int): String = when {
+        m < 60 -> "$m m"
+        m % 60 == 0 -> "${m / 60} h"
+        else -> "${m / 60} h ${m % 60} m"
+    }
+
+    /** 0 calm, 1 orange (above 90%), 2 red (over). */
+    fun level(planned: Int, free: Int): Int = when {
+        planned > free -> 2
+        planned * 10 > free * 9 -> 1
+        else -> 0
+    }
+
+    /** Running late: an open timed task ended more than 10 minutes ago, or "Start my day" is over its planned time. */
+    fun late(ctx: android.content.Context, today: LocalDate): Boolean {
+        val now = nowMinutes()
+        val running = Focus.task(ctx)
+        if (Store.on(today).any { !it.isDone(today) && it.time >= 0 && it !== running && it.time + (if (it.duration > 0) it.duration else 30) + 10 < now }) return true
+        if (running != null && Focus.dayMode(ctx) && running.duration > 0 &&
+            running.worked(today) + Focus.unloggedMinutes(ctx) > running.duration) return true
+        return false
+    }
+}
+
+/** "Planned 9 h 10 m · Free 7 h 30 m" with a bar: calm when it fits, orange above 90%, red when over. Tap (orange or red) to lighten the day. */
+fun Activity.loadBar(d: LocalDate, today: LocalDate, changed: () -> Unit): View {
+    val box = LinearLayout(this)
+    box.orientation = LinearLayout.VERTICAL
+    box.setPadding(0, dp(12), 0, dp(2))
+    val words = mtext("", 13f, 600, getColor(R.color.text_secondary))
+    box.addView(words)
+    val bar = BarView(this)
+    val bl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    bl.topMargin = dp(6)
+    box.addView(bar, bl)
+    fun paint() {
+        val planned = DayLoad.planned(d)
+        val free = DayLoad.free(this, d, today)
+        val level = DayLoad.level(planned, free)
+        val color = when (level) {
+            0 -> Look.tone(0xFF3DDC97.toInt())
+            1 -> getColor(R.color.accent)
+            else -> getColor(R.color.danger)
+        }
+        words.text = "Planned " + DayLoad.hm(planned) + "  ·  Free " + DayLoad.hm(free) +
+            (if (level == 2) "  ·  over by " + DayLoad.hm(planned - free) + "  ›" else if (level == 1) "  ·  tight  ›" else "")
+        words.setTextColor(if (level == 0) getColor(R.color.text_secondary) else color)
+        bar.color = color
+        bar.fraction = if (free <= 0) (if (planned > 0) 1f else 0f) else planned.toFloat() / free
+        bar.invalidate()
+        box.isClickable = level > 0
+    }
+    paint()
+    box.setOnClickListener {
+        if (DayLoad.level(DayLoad.planned(d), DayLoad.free(this, d, today)) > 0) lightenSheet(d, today) {
+            paint()
+            changed()
+        }
+    }
+    return box
+}
+
+/** Low, then Medium tasks of the day, each with one-tap "Tomorrow" or "Someday"; the numbers update as you go. */
+fun Activity.lightenSheet(d: LocalDate, today: LocalDate, closed: () -> Unit) {
+    val box = LinearLayout(this)
+    box.orientation = LinearLayout.VERTICAL
+    box.setPadding(dp(22), dp(8), dp(22), dp(8))
+    fun fill() {
+        box.removeAllViews()
+        val planned = DayLoad.planned(d)
+        val free = DayLoad.free(this, d, today)
+        val level = DayLoad.level(planned, free)
+        box.addView(mtext("Planned " + DayLoad.hm(planned) + "  ·  Free " + DayLoad.hm(free), 15f, 700,
+            getColor(if (level == 2) R.color.danger else if (level == 1) R.color.accent else R.color.text_primary)))
+        val peak = Days.peak(d)
+        val candidates = Store.on(d).filter { !it.isDone(d) && !it.repeating && !it.fixed && it !== peak && it.priority <= 2 }
+            .sortedWith(compareBy({ it.priority }, { if (it.time >= 0) it.time else 9999 }))
+        if (candidates.isEmpty()) box.addView(mtext("No Low or Medium tasks left to move.", 14f, 500, getColor(R.color.text_dim)))
+        var lastPriority = 0
+        for (t in candidates) {
+            if (t.priority != lastPriority) {
+                lastPriority = t.priority
+                val h = mtext(if (t.priority == 1) "LOW" else "MEDIUM", 11f, 700, getColor(R.color.text_dim))
+                h.letterSpacing = 0.14f
+                h.setPadding(0, dp(14), 0, dp(4))
+                box.addView(h)
+            }
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(4), 0, dp(4))
+            val words = LinearLayout(this)
+            words.orientation = LinearLayout.VERTICAL
+            words.addView(mtext(t.title, 15f, 600, getColor(R.color.text_primary)))
+            words.addView(mtext((if (t.time >= 0) fmtTime(t.time) + "  ·  " else "") + DayLoad.hm(if (t.duration > 0) t.duration else 30),
+                12f, 500, getColor(R.color.text_secondary)))
+            row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            for ((label, target) in listOf("Tomorrow" to d.plusDays(1), "Someday" to null)) {
+                val c = chip(label, false)
+                c.textSize = 13f
+                c.setOnClickListener {
+                    Store.move(t, target)
+                    Store.save()
+                    Reminders.schedule(this)
+                    fill()
+                }
+                row.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+            }
+            box.addView(row)
+        }
+    }
+    fill()
+    AlertDialog.Builder(this).setTitle("Lighten " + relDayInline(d, today))
+        .setView(android.widget.ScrollView(this).also { it.addView(box) })
+        .setPositiveButton("Done", null)
+        .setOnDismissListener { closed() }
+        .show()
+}
+
+/** One task moved by Reflow: from `old` to `time`. */
+class Move(val task: Task, val old: Int, val time: Int)
+
+object Reflow {
+    /**
+     * Today's open, non-fixed timed tasks that have not been started move to start from now on,
+     * in their order and with their durations, jumping over fixed things (fixed and repeating
+     * tasks, the running one, calendar events, exams). A task is never moved earlier than it was.
+     * Returns (moves, did not fit before the day's end).
+     */
+    fun plan(ctx: android.content.Context, today: LocalDate): Pair<List<Move>, List<Task>> {
+        val end = DayLoad.to(ctx)
+        val now = nowMinutes()
+        val running = Focus.task(ctx)
+        val all = Store.on(today)
+        val movable = all.filter { !it.isDone(today) && it.time >= 0 && !it.fixed && !it.repeating && it !== running && it.worked(today) == 0 }
+            .sortedBy { it.time }
+        val busy = ArrayList<Pair<Int, Int>>()
+        for (t in all) if (!t.isDone(today) && t.time >= 0 && t !in movable && t !== running) busy.add(Pair(t.time, t.time + maxOf(t.duration, 15)))
+        if (running != null) busy.add(Pair(now, now + maxOf(5, running.duration - running.worked(today) - Focus.unloggedMinutes(ctx))))
+        for (e in PhoneCalendar.on(ctx, today) + Courses.examEvents(today)) if (!e.allDay) busy.add(Pair(e.start, e.end))
+        var cursor = (now + 4) / 5 * 5
+        val moves = ArrayList<Move>()
+        val left = ArrayList<Task>()
+        for (t in movable) {
+            val len = if (t.duration > 0) t.duration else 30
+            var at = maxOf(cursor, t.time)
+            while (at + len <= end && busy.any { it.first < at + len && it.second > at }) {
+                at = busy.filter { it.first < at + len && it.second > at }.maxOf { it.second }
+            }
+            if (at + len > end) {
+                left.add(t)
+                continue
+            }
+            if (at != t.time) moves.add(Move(t, t.time, at))
+            busy.add(Pair(at, at + len))
+            cursor = at + len
+        }
+        return Pair(moves, left)
+    }
+}
+
+/** The preview: what moves where, and what does not fit (Tomorrow / Someday / Leave without time). `accept` after "Accept". */
+fun Activity.reflowPreview(today: LocalDate, accept: (List<Move>, Map<Task, Int>) -> Unit) {
+    val (moves, left) = Reflow.plan(this, today)
+    if (moves.isEmpty() && left.isEmpty()) {
+        android.widget.Toast.makeText(this, "Nothing to reflow: every open task with a time already fits from now on.",
+            android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    val choice = HashMap<Task, Int>()     // 0 tomorrow, 1 someday, 2 leave without time
+    for (t in left) choice[t] = 0
+    val box = LinearLayout(this)
+    box.orientation = LinearLayout.VERTICAL
+    box.setPadding(dp(22), dp(8), dp(22), dp(8))
+    for (m in moves) {
+        box.addView(mtext(fmtTime(m.old) + " → " + fmtTime(m.time) + "   " + m.task.title, 15f, 500, getColor(R.color.text_primary))
+            .also { it.setPadding(0, dp(3), 0, dp(3)) })
+    }
+    if (left.isNotEmpty()) {
+        box.addView(mtext("Does not fit before " + fmtTime(DayLoad.to(this)) + ":", 13f, 700, getColor(R.color.danger))
+            .also { it.setPadding(0, dp(14), 0, dp(4)) })
+        for (t in left) {
+            box.addView(mtext(t.title, 15f, 600, getColor(R.color.text_primary)).also { it.setPadding(0, dp(6), 0, dp(2)) })
+            val row = FlowLayout(this)
+            fun paint() {
+                row.removeAllViews()
+                for ((i, label) in listOf("Tomorrow", "Someday", "Leave without time").withIndex()) {
+                    val c = chip(label, choice[t] == i)
+                    c.textSize = 13f
+                    c.setOnClickListener {
+                        choice[t] = i
+                        paint()
+                    }
+                    row.addView(c)
+                }
+            }
+            paint()
+            box.addView(row)
+        }
+    }
+    AlertDialog.Builder(this).setTitle("Reflow my day")
+        .setView(android.widget.ScrollView(this).also { it.addView(box) })
+        .setPositiveButton("Accept") { _, _ -> accept(moves, choice) }
+        .setNegativeButton("Cancel", null)
+        .show()
+}

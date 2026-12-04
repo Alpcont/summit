@@ -25,8 +25,6 @@ import java.util.UUID
 class Placement(val task: Task, val time: Int, val length: Int)
 
 object Planner {
-    private const val FROM = 9 * 60
-    private const val TO = 22 * 60
 
     /**
      * Places the day's open tasks without a time into the free gaps between calendar events and
@@ -35,6 +33,8 @@ object Planner {
      * would change every day of the series). Returns (placed, did not fit).
      */
     fun autofill(ctx: android.content.Context, d: LocalDate, today: LocalDate): Pair<List<Placement>, List<Task>> {
+        val FROM = DayLoad.from(ctx)     // "My day runs from–to" (Settings → Planning)
+        val TO = DayLoad.to(ctx)
         val open = Store.on(d).filter { !it.isDone(d) && it.time < 0 && !it.repeating }
         val busy = ArrayList<Pair<Int, Int>>()
         for (t in Store.on(d)) if (t.time >= 0) busy.add(Pair(t.time, t.time + maxOf(t.duration, 30)))
@@ -80,7 +80,7 @@ object Planner {
         }
         val sb = StringBuilder()
         for (p in placed) sb.append(fmtTime(p.time)).append("–").append(fmtTime(p.time + p.length)).append("   ").append(p.task.title).append("\n")
-        if (left.isNotEmpty()) sb.append("\nDoes not fit between 09:00 and 22:00 (stays without a time):\n")
+        if (left.isNotEmpty()) sb.append("\nDoes not fit between " + fmtTime(DayLoad.from(a)) + " and " + fmtTime(DayLoad.to(a)) + " (stays without a time):\n")
             .append(left.joinToString("\n") { "•  " + it.title }).append("\n")
         if (repeating > 0) sb.append("\n" + plural(repeating, "repeating task") + " left as is (a time would change every day it repeats).")
         AlertDialog.Builder(a)

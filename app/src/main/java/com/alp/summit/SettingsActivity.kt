@@ -183,6 +183,24 @@ class SettingsActivity : Activity() {
         note(if (blocking) "During focus every other app shows Summit's block screen until the timer ends or you stop the session."
             else "Off: apps are not blocked. Tap App blocking for the steps to switch on Summit in Accessibility settings.")
 
+        label("Planning")
+        val dayFrom = DayLoad.from(this)
+        val dayTo = DayLoad.to(this)
+        row("My day runs from", fmtTime(dayFrom), getColor(R.color.accent)) {
+            TimePickerDialog(this, R.style.AppDialog, { _, h, m ->
+                if (h * 60 + m < dayTo) p.edit().putInt("dayFrom", h * 60 + m).apply()
+                render()
+            }, dayFrom / 60, dayFrom % 60, true).show()
+        }
+        row("to", fmtTime(dayTo), getColor(R.color.accent)) {
+            TimePickerDialog(this, R.style.AppDialog, { _, h, m ->
+                val v = if (h == 0 && m == 0) 24 * 60 else h * 60 + m
+                if (v > dayFrom) p.edit().putInt("dayTo", v).apply()
+                render()
+            }, dayTo / 60 % 24, dayTo % 60, true).show()
+        }
+        note("Used by Auto-fill, Reflow my day and the Planned · Free bar. Per device.")
+
         label("Weekly themes")
         val themed = Store.themes.items.filter { it.isSet }.sortedBy { it.weekday }
         row("Weekly themes", if (themed.isEmpty()) "None  ›" else themed.joinToString(" ") { it.emoji.ifBlank { "•" } } + "  ›",

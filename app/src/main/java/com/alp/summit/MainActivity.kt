@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private var undo: (() -> Unit)? = null
     private val hideUndo = Runnable { dismissUndo() }
     private var openPlan = false
+    private var openReflow = false                   // the Now/Next notification's "Reflow"
     private var side = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -190,6 +191,7 @@ class MainActivity : Activity() {
         Sync.start(this)
         forceReview = intent?.getBooleanExtra("review", false) == true
         openPlan = intent?.getBooleanExtra("plan", false) == true
+        openReflow = intent?.getBooleanExtra("reflow", false) == true
         if (intent?.getBooleanExtra("day", false) == true) showDay()
         if (intent?.getBooleanExtra("chains", false) == true) tab = 2
         if (intent?.getBooleanExtra("notes", false) == true) tab = 3
@@ -212,6 +214,11 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("review", false)) forceReview = true
         if (intent.getBooleanExtra("plan", false)) openPlan = true
+        if (intent.getBooleanExtra("reflow", false)) {
+            openReflow = true
+            tab = 0
+            shown = today
+        }
         if (intent.getBooleanExtra("day", false)) showDay()
         if (intent.getBooleanExtra("chains", false)) tab = 2
         if (intent.getBooleanExtra("notes", false)) tab = 3
@@ -253,7 +260,10 @@ class MainActivity : Activity() {
         Focus.askRating(this)
         showWhatsNewOnce(this)
         Reminders.schedule(this)
-        if (openPlan) {
+        if (openReflow) {
+            openReflow = false
+            reflow()
+        } else if (openPlan) {
             openPlan = false
             startActivity(Intent(this, PlanActivity::class.java))
         } else {
@@ -488,6 +498,8 @@ class MainActivity : Activity() {
             (c.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
         }
         if (!isToday) topChip(chip("Back to today", true)) { goTo(today) }
+        // Running late: move the rest of the day to start from now.
+        if (isToday && DayLoad.late(this, today)) topChip(chip("Reflow my day", true, getColor(R.color.danger))) { reflow() }
         if (!day.isBefore(today) && Store.on(day).any { !it.isDone(day) && it.time < 0 && !it.repeating }) {
             topChip(chip("Auto-fill my day", false)) { autoFill(day) }
         }
@@ -526,6 +538,12 @@ class MainActivity : Activity() {
             planned.text = if (left > 0) fmtDuration(left) + " left" else ""
         }
         refreshHeader()
+
+        // Planned against free time: calm, orange above 90 %, red when over (tap to lighten the day).
+        if (!day.isBefore(today)) {
+            val hl = h as LinearLayout
+            hl.addView(loadBar(day, today) { renderMoving() }, hl.indexOfChild(h.findViewById(R.id.review_banner)))
+        }
 
         // Banners about today only show on today.
         val missed = if (isToday) Store.missed(today).size else 0
@@ -779,6 +797,7 @@ class MainActivity : Activity() {
         hint.setTextColor(getColor(R.color.danger))
         hint.setPadding(0, dp(10), 0, 0)
         card.addView(hint)
+        if (!d.isBefore(today)) card.addView(loadBar(d, today) { render() })
 
         // The day's theme, tap to change it for this date.
         themeChip(d) { render() }?.let { c ->
@@ -1317,7 +1336,7 @@ class MainActivity : Activity() {
         }
         if (Days.isPeak(t, d)) part("🚩 Peak", getColor(R.color.accent))
         if (t.priority == 3) part("High", getColor(R.color.danger))
-        if (t.time >= 0) part(fmtTime(t.time), getColor(R.color.text_primary))
+        if (t.time >= 0) part(fmtTime(t.time) + (if (t.fixed) " 📌" else ""), getColor(R.color.text_primary))
         if (t.duration > 0) part(fmtDuration(t.duration))
         Store.courseOf(t)?.let { part(it.code, Look.tone(it.color)) }
         if (cat != null) part(cat.name, Look.tone(cat.color))
@@ -1436,6 +1455,7 @@ class MainActivity : Activity() {
         val m = PopupMenu(this, anchor, Gravity.END)
         if (!d.isBefore(today)) m.menu.add(0, 1, 0, "Auto-fill " + relDayInline(d, today))
         if (Planner.hasOwnOrder(d)) m.menu.add(0, 2, 0, "Sort automatically")
+        if (d == today) m.menu.add(0, 5, 0, "Reflow my day")
         m.menu.add(0, 3, 0, "Apply a routine…")
         m.menu.add(0, 4, 0, "Save this day as a routine")
         m.setOnMenuItemClickListener {
@@ -1447,6 +1467,7 @@ class MainActivity : Activity() {
                     offerUndo("Added " + r.name + " for " + relDayInline(d, today)) { Store.tasks.removeAll(made.toSet()) }
                 }
                 4 -> saveDayAsRoutine(d)
+                5 -> reflow()
             }
             true
         }
@@ -1461,6 +1482,33 @@ class MainActivity : Activity() {
                 for (p in placed) {
                     p.task.time = p.time
                     p.task.updated = now
+                }
+            }
+        }
+    }
+
+    /** Reflow my day: a preview first; after Accept the Undo bar can take it back. */
+    private fun reflow() {
+        reflowPreview(today) { moves, choice ->
+            val before = (moves.map { it.task } + choice.keys).distinct().map { Triple(it, it.time, it.date) }
+            act("Reflowed " + plural(moves.size, "task"), {
+                for ((t, time, date) in before) {
+                    t.time = time
+                    t.date = date
+                }
+            }) {
+                val now = System.currentTimeMillis()
+                for (m in moves) {
+                    m.task.time = m.time
+                    m.task.updated = now
+                }
+                for ((t, c) in choice) when (c) {
+                    0 -> Store.move(t, today.plusDays(1))
+                    1 -> Store.move(t, null)
+                    else -> {
+                        t.time = -1
+                        t.updated = now
+                    }
                 }
             }
         }

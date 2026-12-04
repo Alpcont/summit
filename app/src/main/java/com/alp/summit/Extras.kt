@@ -438,18 +438,19 @@ class PlanActivity : SheetActivity() {
 
     private fun render() {
         lists.removeAllViews()
+        lists.addView(loadBar(tomorrow, today) { render() })
         label(lists, "Tomorrow")
         val planned = Store.on(tomorrow)
         if (planned.isEmpty()) text(lists, "Nothing planned yet.", 15f, R.color.text_dim)
         for (t in planned) line(t, null) {}
 
         // Eat the frog: one task tomorrow is the Peak (skippable).
-        val open = planned.filter { !it.isDone(tomorrow) }
-        if (open.isNotEmpty()) {
+        val peakOpen = planned.filter { !it.isDone(tomorrow) }
+        if (peakOpen.isNotEmpty()) {
             label(lists, "What's tomorrow's Peak?")
             val peak = Days.peak(tomorrow)
             val flow = FlowLayout(this)
-            for (t in open) {
+            for (t in peakOpen) {
                 val c = chip((if (t === peak) "⛰ " else "") + t.title, t === peak)
                 c.maxLines = 1
                 c.maxWidth = dp(260)

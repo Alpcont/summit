@@ -44,6 +44,7 @@ class EditTaskActivity : Activity() {
     private var habit = ""
     private var course = ""
     private var peak = false     // the Peak of its day
+    private var fixed = false    // Reflow never moves it
     private var startDate: LocalDate? = null   // the task's date when the form opened
     private val subs = ArrayList<Subtask>()
 
@@ -79,6 +80,7 @@ class EditTaskActivity : Activity() {
             course = t.courseId.ifEmpty { Store.courseOf(t)?.id ?: "" }
             peak = Days.isPeak(t, day ?: t.date)
             startDate = t.date
+            fixed = t.fixed
             for (s in t.subtasks) subs.add(Subtask(s.id, s.title))
             titleInput.setText(t.title)
             notesInput.setText(t.notes)
@@ -141,6 +143,7 @@ class EditTaskActivity : Activity() {
         timeChip.setOnClickListener { pickTime() }
         timeRow.addView(timeChip)
         if (time >= 0) add(timeRow, "No time", false) { time = -1 }
+        if (time >= 0) add(timeRow, "📌 Fixed time", fixed) { fixed = !fixed }
 
         val remindRow = findViewById<FlowLayout>(R.id.remind_chips)
         remindRow.removeAllViews()
@@ -461,6 +464,7 @@ class EditTaskActivity : Activity() {
         t.categoryId = category
         t.habitId = habit
         t.courseId = course
+        t.fixed = fixed && time >= 0
         t.subtasks.clear()
         t.subtasks.addAll(subs)
         // The Peak of the day it is on (for a repeating task: the day it was opened from).
