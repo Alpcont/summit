@@ -215,6 +215,14 @@ class SettingsActivity : Activity() {
         }
         row("New routine", "+", getColor(R.color.accent)) { startActivity(Intent(this, RoutineActivity::class.java)) }
         note("A routine is a saved set of tasks; a habit stack is one with its steps in order, an anchor and weekdays (Chains → Stacks). Apply one to a day from its menu (⋮ on Today or in the Calendar) or in the evening planning; on a stack's weekdays its tasks appear by themselves.")
+        label("Notifications")
+        val nn = p.getBoolean("nowNext", true)
+        row("Now/Next notification", if (nn) "On" else "Off", if (nn) getColor(R.color.accent) else 0) {
+            p.edit().putBoolean("nowNext", !nn).apply()
+            Reminders.schedule(this)
+            render()
+        }
+        note("A silent notification while a timed task runs or starts within 2 hours: \"Now: … · ends 15:30\" with a countdown and \"Next: …\", with Tick, Start focus and Reflow when you are late. Per device.")
         label("Stacks")
         val nextStep = p.getBoolean("nextStepNote", true)
         row("Next step notification", if (nextStep) "On" else "Off", if (nextStep) getColor(R.color.accent) else 0) {

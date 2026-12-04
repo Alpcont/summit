@@ -103,6 +103,7 @@ object Reminders {
         )
         val focusNext = if (Focus.active(ctx)) Focus.tick(ctx) else null
         if (focusNext != null) setAlarm(am, focusNext, fpi) else am.cancel(fpi)
+        NowNext.update(ctx)   // the silent Now/Next notification follows every change
     }
 
     private fun setAlarm(am: AlarmManager, at: Long, pi: PendingIntent) {
@@ -262,7 +263,12 @@ object Reminders {
 /** Receives the app's own alarm and the "Mark done" button of a reminder. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Reminders.ACTION_FOCUS) {
+        if (intent.action == NowNext.ACTION_UPDATE) {
+            Store.load(ctx)
+            NowNext.update(ctx)
+        } else if (intent.action == NowNext.ACTION_TICK || intent.action == NowNext.ACTION_FOCUS) {
+            NowNext.handle(ctx, intent)
+        } else if (intent.action == Reminders.ACTION_FOCUS) {
             // The focus session's next step is due: move it on and make sure its service runs.
             Store.load(ctx)
             Focus.tick(ctx)

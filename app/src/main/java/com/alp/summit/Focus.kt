@@ -460,6 +460,8 @@ object Focus {
             }
         }
         b.addAction(action(ctx, 34, ACTION_STOP, "Stop"))
+        // Now/Next: during focus this is the only notification, so it shows what comes next.
+        NowNext.nextLine(ctx, task(ctx))?.let { b.setSubText(it) }
         return b.build()
     }
 
